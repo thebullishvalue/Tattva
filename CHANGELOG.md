@@ -9,6 +9,15 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.1.23] — 2026-11-30 — *A table's header on its panel*
+### Fixed
+- **A table's header sits on its panel's header band.** The table iframe began with 2px of top padding, a
+  guard from before the panel header drew its own rule; it showed the panel's surface as a white strip
+  between the grey header band and the grey column-header row of every table (plain on a phone: Vyāpti's
+  Daily Breadth). The padding is gone; the band's rule is the one line between them.
+
+---
+
 ## [3.1.22] — 2026-11-25 — *Text keeps its size on an iPhone*
 ### Fixed
 - **Text keeps its size on an iPhone.** iOS Safari enlarges the text of a block it judges too wide to read

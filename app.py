@@ -395,11 +395,11 @@ def _render_footer() -> None:
 #: registers its pages on every run, hidden before a run, so the same addresses always resolve.
 PAGES = (
     ("", "Overview", ":material/dashboard:", "_page_overview"),
-    ("Engines", "Universe", ":material/grid_view:", "_page_universe"),
     ("Engines", "Mūla", ":material/monitoring:", "_page_mula"),
     ("Engines", "Swayam", ":material/hub:", "_page_swayam"),
     ("Engines", "Convergence", ":material/merge_type:", "_page_convergence"),
     ("Engines", "Precedent", ":material/history:", "_page_precedent"),
+    ("Engines", "Universe", ":material/grid_view:", "_page_universe"),
     ("System", "System", ":material/monitor_heart:", "_page_system"),
     ("System", "Data", ":material/table_chart:", "_page_data"),
 )

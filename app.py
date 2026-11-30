@@ -395,9 +395,9 @@ def _render_footer() -> None:
 #: registers its pages on every run, hidden before a run, so the same addresses always resolve.
 PAGES = (
     ("", "Overview", ":material/dashboard:", "_page_overview"),
+    ("Engines", "Convergence", ":material/merge_type:", "_page_convergence"),
     ("Engines", "Mūla", ":material/monitoring:", "_page_mula"),
     ("Engines", "Swayam", ":material/hub:", "_page_swayam"),
-    ("Engines", "Convergence", ":material/merge_type:", "_page_convergence"),
     ("Engines", "Precedent", ":material/history:", "_page_precedent"),
     ("Engines", "Universe", ":material/grid_view:", "_page_universe"),
     ("System", "System", ":material/monitor_heart:", "_page_system"),
@@ -903,8 +903,7 @@ def main():
         _top_bar(windowed=True)
         _safe_render("Data", lambda: render_data_tab(ts_filtered, ts, active_target))
 
-    # In the order the evidence reads them (see PAGES): the claim (Mūla), the instrument's own
-    # confirmation (Swayam), their agreement (Convergence), and the base rate (Precedent).
+    # Title → renderer. The rail's order comes from PAGES, not from this map.
     render_page = {"Overview": _page_overview, "Universe": _page_universe, "Mūla": _page_mula,
                    "Swayam": _page_swayam, "Convergence": _page_convergence, "Precedent": _page_precedent,
                    "System": _page_system, "Data": _page_data}

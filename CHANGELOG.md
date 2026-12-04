@@ -9,6 +9,19 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.1.25] — 2026-12-04 — *Every number signed with a minus*
+### Fixed
+- **Every signed number carries the typographic minus** (−0.97, not -0.97), as the family writes them. It
+  is applied where numbers reach the screen rather than at each f-string that makes one: Streamlit's
+  markdown (`ui.theme.typographic_minus`, installed once; HTML-aware: only text and title tooltips change,
+  never a style or script, never a hyphen after a digit or letter, so dates and tickers keep theirs),
+  the shared table's cell formatter, and the chart panel (hover values, bar and heatmap text, legend names,
+  annotations; a hover field Plotly would print with a hyphen is formatted in Python instead).
+- **The landing's claim is on the type scale on a phone:** 19px (`--fs-xl`), not 1.25rem (20px).
+- **Streamlit's Deploy button and ⋮ menu are gone** (`toolbarMode = "minimal"`), as across the family.
+
+---
+
 ## [3.1.24] — 2026-12-01 — *A panel title keeps its words*
 ### Fixed
 - **A panel title keeps its words.** A short title beside a long context shrank with it, so on a phone and an

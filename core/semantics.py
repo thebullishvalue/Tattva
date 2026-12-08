@@ -29,13 +29,16 @@ from __future__ import annotations
 
 import math
 
-#: FVO is the gap divided by its own typical size. It is NOT a z-score with a
-#: normal tail: measured across the catalogue its SD is 1.0–1.3 and |FVO| ≥ 2
-#: occurs on roughly one day in ten. Read these as multiples of a typical gap;
-#: the pages print the gap's percentile of its own history beside it.
+#: FVO is the log gap divided by GapScale, the one-step predictive spread of
+#: price around fair value (how far price typically lands from it on a single
+#: session). The gap itself is persistent (daily AR(1) ≈ 0.95), so it spreads
+#: wider than one GapScale: measured across the catalogue FVO's SD is 1.0–1.4,
+#: rising through the history as the regression's own errors tighten, and
+#: |FVO| ≥ 2 occurs on roughly one session in ten. It is NOT a z-score of the
+#: gap; the pages print the gap's percentile of its own history beside it.
 #:
-#: |FVO| below this is inside the normal day-to-day noise of price around fair
-#: value: no directional claim is made.
+#: |FVO| below this is within half a GapScale of fair value: no directional
+#: claim is made. About a third of sessions sit here.
 CLAIM_SIGMA = 0.5
 #: |FVO| at or beyond this reads VERY CHEAP / VERY RICH.
 DEEP_SIGMA = 2.0

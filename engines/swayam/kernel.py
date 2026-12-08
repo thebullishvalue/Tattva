@@ -145,7 +145,22 @@ def calculate_msf(
     if unknown:
         raise ValueError(f"Unknown MSF component(s): {sorted(unknown)}")
     active = [osc_parts[name] for name in active_names]
-    msf_signal = _sigmoid(sum(active), 1.0)
+    combined = sum(active)
+    if len(active_names) < len(_MSF_COMPONENT_NAMES):
+        # A one-mechanism view must be able to vote. Each part is bounded, so
+        # one part alone, squashed, can never reach the ±5 line the full
+        # three-part view crosses on ~25% of sessions (measured: L8·MOM and
+        # L52·FLOW never voted on any target). The subset is put on the full
+        # combine's scale by the ratio of their standard deviations, measured
+        # causally (expanding, through the previous session). Before enough
+        # history, the independence ratio √(3/k) stands in.
+        full = sum(osc_parts.values())
+        mp = max(2 * length, 30)
+        ratio = (full.expanding(min_periods=mp).std().shift(1)
+                 / combined.expanding(min_periods=mp).std().shift(1).replace(0, np.nan))
+        ratio = ratio.fillna(float(np.sqrt(len(_MSF_COMPONENT_NAMES) / len(active_names))))
+        combined = combined * ratio
+    msf_signal = _sigmoid(combined, 1.0)
 
     return msf_signal, micro_norm, momentum_norm, accum_norm
 

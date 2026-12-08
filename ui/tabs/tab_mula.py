@@ -57,8 +57,9 @@ from core.config import (
 TOOLTIPS = {
     "valuation": (
         "The Mūla oscillator: how far price sits from the fair-value level the macro "
-        "cross-section implies, in units of the gap's own typical size. Inside ±0.5σ is the "
-        "normal day-to-day noise of price around fair value; ±2σ is a deep mispricing. It is a "
+        "cross-section implies, in units of its one-step predictive spread (GapScale — how far "
+        "price typically lands from fair value on a single session). Within ±0.5 no claim is "
+        "made (about a third of sessions); ±2 is a deep gap (about one session in ten). It is a "
         "reading of where price sits, not a forecast: what followed the same reading before "
         "on this target is shown in the Read on Overview."
     ),
@@ -187,7 +188,7 @@ def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int
     _pctile = f" · {_pctile} of its own history" if _pctile else ""
     render_kpi_strip([
         {"label": "Valuation", "value": state if fvo is not None else "—",
-         "subtext": (f"{fvo:+.2f} typical gaps{_pctile} · {abs(pct):.1f}% "
+         "subtext": (f"{fvo:+.2f} on the gap's scale{_pctile} · {abs(pct):.1f}% "
                      f"{'below' if pct < 0 else 'above'} fair value"
                      if fvo is not None else "no published valuation"),
          # A state, not a call — coloured only where the record licenses one (Overview).
@@ -221,8 +222,8 @@ def _render_fair_value_chart(ts_filtered, x_axis, active_target):
 
     The bottom pane used to be the raw log gap with an OU projection of it
     closing. Two things were wrong with that. The call is made on the
-    OSCILLATOR — the gap in units of its own typical size, against the ±0.5σ
-    no-claim band — and the page never drew it. And the projection showed the
+    OSCILLATOR — the gap in units of its one-step predictive spread, against
+    the ±0.5 no-claim band — and the page never drew it. And the projection showed the
     gap closing as if price would do the closing, while the engine's own
     evidence says gaps mostly close by fair value moving to price; the
     error-correction section below is the honest version of that forecast.
@@ -573,8 +574,8 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
         claim = "No valuation has been published for this instrument yet."
     elif abs(fvo) < CLAIM_SIGMA:
         claim = (f"{active_target} trades {abs(pct):.1f}% {'below' if pct < 0 else 'above'} the level "
-                 f"{_n_inst} instruments across {_n_blocks} asset-class blocks imply — within the "
-                 f"normal noise around fair value, so no claim is made.")
+                 f"{_n_inst} instruments across {_n_blocks} asset-class blocks imply — within half "
+                 f"a typical session's miss of fair value, so no claim is made.")
     else:
         claim = (f"{active_target} trades {abs(pct):.1f}% {'below' if pct < 0 else 'above'} the level "
                  f"{_n_inst} instruments across {_n_blocks} asset-class blocks imply "

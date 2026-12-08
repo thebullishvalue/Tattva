@@ -9,6 +9,43 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.3.0] — 2026-12-08 — *The engines, walked on real data*
+Both engines were run on all 28 catalogue targets and audited session by session
+(`docs/ENGINE_AUDIT_2026_12.md`). Neither carries short-horizon information: Mūla's gap has
+no rank IC at 5–63 sessions, and its long-horizon content is long-term price reversal, not
+valuation; Swayam's breadth is an inverted five-session return. What the audit found broken
+is fixed below; what it found true is now said.
+### Fixed
+- **Rising assets no longer read rich by construction.** The valuation regression had no
+  drift term, so fair value lagged a steady outperformance by drift ÷ its catch-up rate: the
+  mean oscillator matched that ratio across targets (slope 0.98, r 0.84) and 27 of 28 targets
+  leaned rich. A deterministic trend now enters the cointegrating regression, both views and
+  every leave-one-block-out refit (`VALUATION_TREND`; its coefficient is published as `trend`,
+  apart from the coefficient tables). Mean FVO 0.23 → 0.00; rich/cheap sessions 40%/25% →
+  32%/32%; band coverage unchanged at 95%; information at 10 and 63 sessions unchanged.
+- **Indian indices were valued partly against themselves.** The Nifty 50 P/E series — the
+  index's own price over slowly moving earnings — sat in every Indian index's valuation panel
+  and was its closest predictor (daily r 0.87 with the Nifty 50). It is now excluded, as the
+  sibling indices already were, from Mūla's panel and from Swayam's macro drivers.
+- **Every Swayam view can vote.** A single-mechanism view squashed one bounded part and could
+  never reach the ±5 line (L8·MOM and L52·FLOW voted on 0.0% / 0.1% of sessions on all 26
+  targets). It is now put on the full view's scale by the causal ratio of their standard
+  deviations; every view votes on 22–37% of sessions.
+### Changed
+- **The oscillator's scale is described as what it is.** FVO is the gap in units of its
+  one-session predictive spread (GapScale), not "of its own typical size": the persistent gap
+  spreads wider (FVO SD 1.0–1.4). "Within ±0.5" is no longer called normal noise; it is about
+  a third of sessions.
+- **Swayam's breadth discloses what it is made of.** The Net Breadth subtext gives its
+  correlation with the target's last five sessions (about −0.7 everywhere); the breadth KPIs
+  are no longer coloured as buy or sell.
+- **The pooled call record is rebuilt on the 3.3.0 engine** (`data/priors/call_record.json`).
+  No class side is licensed, as before.
+### Docs
+- `docs/ENGINE_AUDIT_2026_12.md`: every finding, its measurement, and what was done about it.
+
+---
+
 ## [3.2.0] — 2026-12-08 — *The Read says what followed it*
 A day-by-day audit of the Overview Read across all 28 targets (71,825 sessions) found the same-day logic
 sound but the presentation claiming more than the record supports: the state words did not predict in the

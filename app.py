@@ -915,7 +915,8 @@ def main():
     def _page_swayam() -> None:
         _top_bar(windowed=True)
         _safe_render("Swayam", lambda: render_swayam_tab(
-            selected_tf=selected_tf, edge=_edges.get("swayam"), horizon=FWD_HORIZON))
+            selected_tf=selected_tf, edge=_edges.get("swayam"), horizon=FWD_HORIZON,
+            profile=_edges.get("swayam_profile")))
 
     def _page_convergence() -> None:
         _top_bar(windowed=True)

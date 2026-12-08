@@ -1096,7 +1096,7 @@ def build_hero_verdict(
     else:
         _add("mispricing", _gate(abs(fvo), _CLAIM_SIGMA, _DEEP_SIGMA), f"{abs(fvo):.2f} {verb}",
              f"{abs(pct):.1f}% {side} the level the macro cross-section implies "
-             f"({fvo:+.2f} typical gaps). The size of a gap is a reading, not a forecast.",
+             f"({fvo:+.2f} on the gap's scale). The size of a gap is a reading, not a forecast.",
              tone="info")
 
     # ── 2. Does PRICE close the gap? ────────────────────────────────────
@@ -1218,9 +1218,10 @@ def build_hero_verdict(
         limit = "There is nothing to call until Mūla publishes a valuation."
     elif dir_ == 0:
         signal, level, label, prose = "FAIR", "noclaim", "NO CALL", "fairly valued — nothing to act on"
-        headline = (f"Fair: {abs(pct):.1f}% {side} fair value, within the normal noise of "
-                    f"price around it.")
-        limit = "No directional claim: the gap is inside the normal noise around fair value."
+        headline = (f"Fair: {abs(pct):.1f}% {side} fair value, within half a typical "
+                    f"session's miss of it ({fvo:+.2f}).")
+        limit = (f"No directional claim: the gap is within ±{_CLAIM_SIGMA:.1f} of its one-session "
+                 f"spread.")
     elif licensed:
         signal = "BUY" if dir_ > 0 else "SELL"
         level, label, prose = "licensed", "GRADED CALL", "the class record supports this call"

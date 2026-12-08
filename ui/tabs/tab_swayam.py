@@ -49,8 +49,11 @@ from core.config import (
 TOOLTIPS = {
     "net_breadth": (
         "Share of Swayam views reading the instrument oversold, minus the share reading it "
-        "overbought, skill-weighted. Positive = its own price looks depressed (a bullish lean "
-        "under Tattva's contrarian read); negative = stretched up."
+        "overbought, skill-weighted. Positive = its own price looks depressed; negative = "
+        "stretched up. It is built from the target's own recent moves, so it largely mirrors "
+        "them: the subtext gives its correlation with the last five sessions' return. Whether "
+        "it has predicted anything is the Walk-Forward IC beside it — it is not coloured as a "
+        "buy or sell."
     ),
     "oversold_pct": (
         "Share of Swayam views (timescale × information-set × mechanism reads of the target's "
@@ -231,7 +234,7 @@ def _render_individual_views(swayam_view_dfs):
 # ═══════════════════════════════════════════════════════════════════════
 
 def render_swayam_tab(selected_tf: str | None = None, edge: dict | None = None,
-                      horizon: int = 10) -> None:
+                      horizon: int = 10, profile: dict | None = None) -> None:
     """Swayam tab — self-referential breadth, its record, and its views."""
     swayam_daily = st.session_state.get("swayam_daily")
     swayam_view_dfs = st.session_state.get("swayam_view_dfs", {}) or {}
@@ -272,18 +275,25 @@ def render_swayam_tab(selected_tf: str | None = None, edge: dict | None = None,
         f"oversold and {ob_:.0f}% overbought, so its own price looks {stance}.",
         icon="activity", accent="cyan",
     )
+    try:
+        _c5 = float((profile or {}).get("corr_m5"))
+        _c5 = _c5 if np.isfinite(_c5) else None
+    except (TypeError, ValueError):
+        _c5 = None
     render_kpi_strip([
         {"label": "Net Breadth", "value": f"{net:+.0f} pts",
-         "subtext": "oversold − overbought · bullish-positive",
-         "color_class": "success" if net > 10 else "danger" if net < -10 else "neutral",
+         "subtext": (f"oversold − overbought · r {_c5:+.2f} with the 5-session return"
+                     if _c5 is not None else "oversold − overbought"),
+         # A reading of the target's own recent moves, not a call: neutral.
+         "color_class": "neutral",
          "tooltip": TOOLTIPS["net_breadth"]},
         {"label": "Views Oversold", "value": f"{os_:.0f}%", "subtext": f"of {n_views} views",
-         "color_class": "success" if os_ >= 50 else "neutral", "tooltip": TOOLTIPS["oversold_pct"]},
+         "color_class": "neutral", "tooltip": TOOLTIPS["oversold_pct"]},
         {"label": "Views Overbought", "value": f"{ob_:.0f}%", "subtext": f"of {n_views} views",
-         "color_class": "danger" if ob_ >= 50 else "neutral", "tooltip": TOOLTIPS["overbought_pct"]},
+         "color_class": "neutral", "tooltip": TOOLTIPS["overbought_pct"]},
         {"label": "Average Signal", "value": f"{avg:+.2f}",
          "subtext": f"tier ±{tier:.2f} (own p75)",
-         "color_class": "success" if avg < -tier else "danger" if avg > tier else "neutral",
+         "color_class": "neutral",
          "tooltip": TOOLTIPS["avg_signal"]},
         {"label": "Effective Views", "value": f"≈{n_eff:.1f}" if n_eff else "—",
          "subtext": f"independent evidence in {n_views} views", "color_class": "info",

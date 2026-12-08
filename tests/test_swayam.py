@@ -73,3 +73,25 @@ def test_mmr_reads_a_run_beyond_its_drivers():
                                       20, 4, list(macro.columns) + ["Copy"])
     assert "Copy" not in {d["Symbol"] for d in drivers2}
     assert sig2.abs().mean() > 0.05                     # the copy did not silence the read
+
+
+def test_one_mechanism_views_can_vote():
+    """A view built from one MSF component must be able to reach the ±5 line;
+    squashed alone it never could (L8·MOM and L52·FLOW never voted)."""
+    import numpy as np
+    import pandas as pd
+    from engines.swayam.kernel import calculate_msf
+    rng = np.random.default_rng(5)
+    n = 900
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.012, n)))
+    idx = pd.bdate_range("2020-01-01", periods=n)
+    df = pd.DataFrame({"Open": c * (1 + rng.normal(0, 0.002, n)), "High": c * 1.006,
+                       "Low": c * 0.994, "Close": c, "Volume": rng.integers(1e5, 2e5, n)}, index=idx)
+    full = (calculate_msf(df, 22, 15)[0].abs() * 10 > 5).mean()
+    for comp in ("momentum", "structure", "flow"):
+        share = (calculate_msf(df, 22, 15, components=(comp,))[0].abs() * 10 > 5).mean()
+        assert share > 0.25 * full, (comp, share, full)
+    # causal: a prefix of the data gives the prefix of the output
+    a = calculate_msf(df, 22, 15, components=("momentum",))[0]
+    b = calculate_msf(df.iloc[:-100], 22, 15, components=("momentum",))[0]
+    assert np.allclose(a.iloc[:len(b)].to_numpy(), b.to_numpy(), equal_nan=True)

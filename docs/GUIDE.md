@@ -31,7 +31,7 @@ predictor's listing date shortens the target's history, and a new predictor
 does not change any row before its first print.
 
 **The call is graded as it is issued.** A claim is a session where the gap is
-at least half its typical size. It is entered at the **next** close — the panel
+at least half its one-session spread. It is entered at the **next** close — the panel
 row for a date holds closes from markets that shut after the target did — and
 held ten sessions. Each claim is scored **in excess of always holding its
 direction on that target**: on an asset that drifts up, a buy claim wins more

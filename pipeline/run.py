@@ -304,11 +304,19 @@ def grade(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.DataFrame)
                           index=sw.index), price, h)
             sw_net = (pd.to_numeric(sw["Oversold_Pct"], errors="coerce")
                       - pd.to_numeric(sw["Overbought_Pct"], errors="coerce")) / 100.0
+            # What breadth is made of: its correlation with the target's own
+            # trailing return. Measured across the catalogue it is about −0.7
+            # against the last five sessions — an inverted short-term return.
+            lp = np.log(price.where(price > 0))
+            _n = sw_net[~sw_net.index.duplicated(keep="last")]
+            edges["swayam_profile"] = {
+                f"corr_m{k}": float(_n.corr((lp - lp.shift(k)).reindex(_n.index)))
+                for k in (5, 21)}
         # What followed the read: each reading's split record, how gaps closed.
         edges["read"] = intelligence.read_record(fvo_ts, price, h, sw_net)
         _log_read(edges["read"])
         for k, e in edges.items():
-            if k in ("call", "read"):
+            if k in ("call", "read", "swayam_profile"):
                 continue
             console.item(f"{'Mūla' if k == 'mula' else k.capitalize()} edge", (f"IC {e['ic']:+.3f} ± {e['se']:.3f} · {e['n']} calls · "
                                        f"{e['positive_blocks']}/{e['scored_blocks']} periods +")

@@ -31,7 +31,7 @@ def _display(res: pd.DataFrame) -> pd.DataFrame:
         "Target": ok["target"],
         "Class": ok["class"].map(_CLASS_NAMES).fillna("—"),
         "State": ok["state"].str.title(),
-        "Gap (typical sizes)": ok["fvo"],
+        "Gap (scaled)": ok["fvo"],
         "Gap %": ok["pct_gap"],
         "Percentile of own history": ok["gap_percentile"],
         "Gap half-life (d)": ok["half_life"],
@@ -50,7 +50,7 @@ def render_universe_tab(df: pd.DataFrame, active_target: str) -> None:
     render_section_header(
         "Universe — Where Everything Stands",
         "Mūla's valuation of every catalogue target against the same macro cross-section, "
-        "cheapest first. The gap is in units of its own typical size; the hit rates are each "
+        "cheapest first. The gap is in units of its one-session spread; the hit rates are each "
         "target's own claims on the side it is on today, against what that direction earned "
         "on any day.",
         icon="grid", accent="accent",
@@ -101,7 +101,7 @@ def render_universe_tab(df: pd.DataFrame, active_target: str) -> None:
     render_table_panel(
         view, "universe-table", context=f"{len(view)} targets · cheapest first",
         label_col="Target", max_height=720,
-        col_precision={"Gap (typical sizes)": 2, "Gap %": 1, "Percentile of own history": 0,
+        col_precision={"Gap (scaled)": 2, "Gap %": 1, "Percentile of own history": 0,
                        "Gap half-life (d)": 0, "P(price-side reversion)": 2, "Cross-section": 2,
                        "Own hit %": 1, "Any-day %": 1, "Claims": 0},
     )

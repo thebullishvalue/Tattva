@@ -12,7 +12,7 @@ asset class's default (`CLASS_CONFIG_DEFAULTS`) plus the few values in
 
 # Single source of truth for the app version — ui/theme.py imports these (do not
 # redefine elsewhere; past drift between config and theme is why this is centralized).
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 PRODUCT_NAME = "Tattva"
 COMPANY = "@thebullishvalue"
 
@@ -568,6 +568,15 @@ for _sname, _smeta in SHEET_TARGETS.items():
     TARGET_CATEGORIES.setdefault(_smeta["category"], []).append(_sname)
     # Don't let sibling India equity indices / the India ETF "explain" the PE.
     TARGET_EXCLUDED_PREDICTORS.setdefault(_sname, list(_INDEX_NAMES) + _INDIA_INDEX_ETFS)
+    # ...and the reverse. The P/E is the index's own price over slowly moving
+    # earnings, so its daily moves ARE the index's moves (measured: r 0.87 with
+    # the Nifty 50, 0.71–0.86 with the broad Indian indices). Left in an Indian
+    # index's panel it was the closest predictor of all, valuing the index
+    # partly against itself.
+    if _smeta["category"] == "India Indices":
+        for _name, _meta in INDEX_TARGETS.items():
+            if _meta["kind"] == "india" and _sname not in TARGET_EXCLUDED_PREDICTORS[_name]:
+                TARGET_EXCLUDED_PREDICTORS[_name].append(_sname)
 
 #: The catalogue, frozen at import: every target that is a column of the shared
 #: model matrix. ALL_TARGETS itself grows at runtime (register_stock_target adds

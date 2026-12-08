@@ -18,7 +18,7 @@ The residual is a **level**, so fair value is a price, not a forecast, and the
 gap ``e_t = p_t - fv_t`` is a genuine spread. Everything Mūla publishes is a
 reading of that one gap:
 
-* **The oscillator** ``FVO`` — the gap in units of its own typical size
+* **The oscillator** ``FVO`` — the gap in units of its one-step predictive spread
   (``GapScale``). Positive = rich, negative = cheap. The system's directional
   claim and the Cheap / Fair / Rich state (``core.semantics``) come from it,
   and from nothing else.

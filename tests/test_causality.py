@@ -59,3 +59,22 @@ def test_latest_reading_is_never_a_coerced_zero():
     assert np.isfinite(sig["fvo"])
     assert sig["valuation_state"] in ("VERY CHEAP", "CHEAP", "FAIR", "RICH", "VERY RICH")
     assert sig["regime"] == sig["valuation_state"]
+
+
+def test_a_steady_drift_is_not_read_as_a_standing_mispricing():
+    """A target that outruns its factors at a steady rate must not read rich on
+    most sessions merely because fair value catches up slowly (the trend term)."""
+    import engines.mula.valuation as V
+    tgt, expl = _panel(T=1300)
+    drifting = tgt * np.exp(np.arange(len(tgt)) * 0.15 / 252)     # +15%/yr of its own
+    keep = V.VALUATION_TREND
+    try:
+        V.VALUATION_TREND = False
+        lag = _fit(drifting, expl)["FVO"].dropna()
+        V.VALUATION_TREND = True
+        fixed = _fit(drifting, expl)["FVO"].dropna()
+    finally:
+        V.VALUATION_TREND = keep
+    tail = slice(-600, None)
+    assert lag.iloc[tail].mean() > 0.4                         # the artifact, measured
+    assert abs(fixed.iloc[tail].mean()) < 0.5 * lag.iloc[tail].mean()

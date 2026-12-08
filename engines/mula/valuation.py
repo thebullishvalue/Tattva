@@ -150,6 +150,22 @@ CI_ALPHA_MAX: float = 0.20       # never tighter than an ~80% interval
 #: point.
 VALUATION_DELTAS = (0.999, 0.9995, 0.9999, 1.0)
 
+#: A deterministic trend in the cointegrating regression (years since the
+#: first published session), in both views and every leave-one-block-out refit.
+#:
+#: Without it the relation has no drift term, and a target that steadily
+#: outruns what the factors imply is chased by a fair value that catches up a
+#: few percent of the gap a day. The result is a STANDING gap of
+#: drift / catch-up-rate, in the direction of the trend: measured across the
+#: 28 catalogue targets, the mean oscillator matched drift / (catch-up x gap
+#: scale) with slope 0.98 and correlation 0.84, so rising assets read rich on
+#: most sessions (27 of 28 had a positive mean). The size of that gap is a
+#: property of the filter's adaptation speed, not of the market, so it is not
+#: a mispricing. A trend regressor lets the fitted level carry the drift;
+#: the gap is then a deviation from a drifting relation, which is the standard
+#: specification of a trending cointegrating regression.
+VALUATION_TREND: bool = True
+
 
 def _mix_ll(w: np.ndarray, ll: np.ndarray) -> float:
     """log of a weighted mixture of one-step predictive densities."""
@@ -226,7 +242,8 @@ class MarketValuationEngine:
         blk_bank: DynamicModelAverage | None = None
         loo: BatchDLM | None = None
         # row j is the block-view design with block j ablated
-        loo_mask = np.ones((self.n_blocks, self.n_blocks + 1))
+        nt = 1 if VALUATION_TREND else 0             # trend column, last
+        loo_mask = np.ones((self.n_blocks, self.n_blocks + 1 + nt))
         for j in range(self.n_blocks):
             loo_mask[j, 1 + j] = 0.0
         view_logw = np.zeros(2)
@@ -248,6 +265,7 @@ class MarketValuationEngine:
             "fair_value", "gap", "pct_mispricing", "fvo", "pred_sd", "fv_sd",
             "ci_lo", "ci_hi", "k_factors", "explained_var", "xs_consistency",
             "gap_halflife", "gap_phi", "stress", "w_latent", "w_block", "gap_percentile",
+            "trend",
         )}
         out["regime_label"] = np.array(["initialising"] * T, dtype=object)
         lat_beta = np.full((T, K_MAX + 1), np.nan)
@@ -344,6 +362,10 @@ class MarketValuationEngine:
             # matters.
             Flat = np.concatenate([[1.0], finfo["levels"][:K_MAX]])
             Fblk = np.concatenate([[1.0], block_levels])
+            if nt:
+                tau = np.array([(t - self.burn_in) / 252.0])
+                Flat = np.concatenate([Flat, tau])
+                Fblk = np.concatenate([Fblk, tau])
 
             if t < self.burn_in:
                 continue
@@ -354,17 +376,17 @@ class MarketValuationEngine:
                 p0 = float(np.mean(hist)) if len(hist) else float(p)
                 v0 = float(np.var(np.diff(hist))) if len(hist) > 2 else 1e-4
                 v0 = max(v0, 1e-6)
-                pm_l = np.zeros(K_MAX + 1)
+                pm_l = np.zeros(K_MAX + 1 + nt)
                 pm_l[0] = p0
-                pm_b = np.zeros(self.n_blocks + 1)
+                pm_b = np.zeros(self.n_blocks + 1 + nt)
                 pm_b[0] = p0
                 lat_bank = DynamicModelAverage(
-                    K_MAX + 1, grid=self.deltas, prior_scale=v0 * 25.0,
+                    K_MAX + 1 + nt, grid=self.deltas, prior_scale=v0 * 25.0,
                     prior_var=v0 * 25.0, prior_mean=pm_l)
                 blk_bank = DynamicModelAverage(
-                    self.n_blocks + 1, grid=self.deltas, prior_scale=v0 * 25.0,
+                    self.n_blocks + 1 + nt, grid=self.deltas, prior_scale=v0 * 25.0,
                     prior_var=v0 * 25.0, prior_mean=pm_b)
-                loo = BatchDLM(self.n_blocks, self.n_blocks + 1,
+                loo = BatchDLM(self.n_blocks, self.n_blocks + 1 + nt,
                                np.full(self.n_blocks, 0.999),
                                prior_scale=v0 * 25.0, prior_var=v0 * 25.0,
                                prior_mean=pm_b)
@@ -454,8 +476,12 @@ class MarketValuationEngine:
             agree_w = lam_s * agree_w + (1.0 - lam_s)
             xs_cons = max(0.0, 2.0 * (agree_ew / max(agree_w, EPS)) - 1.0)
 
-            beta_l = lat_bank.coef
-            beta_b = blk_bank.coef
+            # The published coefficient tables are intercept + factors (blocks);
+            # the trend's coefficient is kept apart (``trend``, log units / yr).
+            beta_l = lat_bank.coef[:K_MAX + 1]
+            beta_b = blk_bank.coef[:self.n_blocks + 1]
+            trend_c = (float(w[0] * lat_bank.coef[-1] + w[1] * blk_bank.coef[-1])
+                       if nt else 0.0)
             contrib_l = beta_l[1:] * finfo["levels"][:K_MAX]
             contrib_b = beta_b[1:] * block_levels
 
@@ -529,6 +555,7 @@ class MarketValuationEngine:
             out["w_latent"][t] = w[0]
             out["w_block"][t] = w[1]
             out["gap_percentile"][t] = gap_pct
+            out["trend"][t] = trend_c
 
             lat_beta[t] = beta_l
             blk_beta[t] = beta_b

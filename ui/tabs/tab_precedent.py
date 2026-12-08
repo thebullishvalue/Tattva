@@ -8,22 +8,26 @@ exclusion window so the returned analogs are distinct episodes rather than
 adjacent days of one episode. The output is an empirical base rate: no model
 is fitted to forward returns to produce it.
 
-It is NOT independent of the engines, and the page no longer says it is: the
-state it matches on is the engines' own output, so "the last times the state
-looked like this" means "the last times Mūla read it like this". That is what
-makes it useful — it asks what this exact reading has historically preceded —
-and also why it is one gate of six rather than a second opinion that could
-outvote the call.
+What it is worth (audit, Dec 2026, 28 targets, walk-forward): nothing beyond
+the target's own drift. The share of analogs that rose was uncalibrated —
+when they said 25% rose, 58% did; when they said 88%, 54% did — and the
+matcher called direction less often than simply assuming the target's past
+drift (10 sessions: 52.4% vs 54.5%; 60 sessions: 54.2% vs 59.0%, rank IC
+−0.09). Of 168 target × horizon cells it beat drift by two standard errors
+in 3 (chance) and lost in 39. No feature set fixed it. So every base rate on this page is printed
+against that drift, the matcher's skill is graded against it with a standard
+error, and the page shows this target's own calibration rather than a
+"strongest horizon" picked from six.
+
+It is NOT independent of the engines: the state it matches on is the
+engines' own output, so "the last times the state looked like this" means
+"the last times Mūla read it like this".
 
 Reading order — the house convention every analysis tab follows:
 
-  1 ANSWER    what happened after states like today's?   Forward-return base rate
-  2 TRUST     has the matcher been worth anything?       Analog skill term structure
+  1 ANSWER    what happened after states like today's?   Base rate vs drift
+  2 TRUST     has the matcher been worth anything?       Skill vs drift · calibration
   3 DETAIL    the evidence behind it                     The analog cards themselves
-
-(The extension-vs-return backtest that closed this page graded Mūla's AvgZ on a
-70/30 split — a Mūla diagnostic on the wrong page, superseded by the
-walk-forward edge every engine page now carries.)
 """
 
 from __future__ import annotations
@@ -66,11 +70,12 @@ def _classify_state(fvo: float) -> tuple[str, str, str]:
     hero cut at ±0.5σ, so a −0.7σ day was "cheap" on Overview and "Fair" here.
     """
     state = valuation_state(fvo)
+    # A state, not a call: uncoloured, as on every other page.
     return {
-        "VERY CHEAP": ("tier-strong-buy", "success", "Very cheap"),
-        "CHEAP": ("tier-buy", "success-outline", "Cheap"),
-        "RICH": ("tier-caution", "danger-outline", "Rich"),
-        "VERY RICH": ("tier-caution", "danger", "Very rich"),
+        "VERY CHEAP": ("tier-hold", "neutral", "Very cheap"),
+        "CHEAP": ("tier-hold", "neutral-outline", "Cheap"),
+        "RICH": ("tier-hold", "neutral-outline", "Rich"),
+        "VERY RICH": ("tier-hold", "neutral", "Very rich"),
     }.get(state, ("tier-hold", "neutral", "Fair"))
 
 
@@ -110,8 +115,8 @@ def _render_period_card(period: dict, target: str, hold_horizons: tuple[int, ...
     # the row instead of left-packing into the legacy 4-column track.
     grid_style = f"grid-template-columns:repeat({max(1, len(hold_horizons))},1fr);"
 
-    # Cheap (negative Mūla) is the bullish pole, so it takes the positive colour.
-    z_color = "pos" if fvo < 0 else "neg" if fvo > 0 else "neutral"
+    # The valuation at the analog's date is a reading, not an outcome: uncoloured.
+    z_color = "neutral"
 
     # NOTE: the f-string below must stay flush-left with NO blank lines — Streamlit
     # feeds it to a CommonMark parser; a blank line closes the HTML block and the
@@ -233,7 +238,10 @@ def render_precedent_tab(
                 render_metric_card(
                     label=f"+{h}D Median Return",
                     value=f"{s['median']:+.1f}%",
-                    subtext=(f"{s['positive_pct']:.0f}% rose · ≈{n_eff:.0f} effective of {n_raw}"
+                    subtext=((f"{s['positive_pct']:.0f}% rose vs {s['base_positive_pct']:.0f}% any window"
+                              if np.isfinite(s.get("base_positive_pct", np.nan))
+                              else f"{s['positive_pct']:.0f}% rose")
+                             + f" · ≈{n_eff:.0f} effective"
                              if usable else f"insufficient precedent · ≈{n_eff:.0f} effective"),
                     # A base rate, not a forecast: its sign is not graded here.
                     color_class="neutral",
@@ -242,15 +250,16 @@ def render_precedent_tab(
         render_note(_n)
 
     render_interpretation_card(
-        title="A Base Rate, Conditioned on the System's Own State",
+        title="A Base Rate, Read Against the Target's Own Drift",
         body=(
-            "What " + html_mod.escape(active_target) + " actually did after the most "
-            "similar past states — no model is fitted to returns to produce it. The state is "
-            "the engines' own reading, so this asks what <strong>this</strong> reading has "
-            "historically preceded; it is one gate of the conviction chain, read with Mūla's "
-            "call rather than against it. Every analog is a distinct episode (a Theiler "
-            "window keeps adjacent days of one episode out); the \u201ceffective\u201d "
-            "count discounts further for how unevenly the closest of them are weighted."
+            "What " + html_mod.escape(active_target) + " did after the most similar past "
+            "states, beside what it did after <strong>every</strong> past session over the same "
+            "horizon. Only the difference could be about today's state; the rest is the "
+            "instrument's trend. Across the catalogue that difference has not predicted "
+            "anything (the skill and calibration below say whether it has here), so read it as "
+            "what this reading has preceded, not as a forecast. Every analog is a distinct "
+            "episode (a Theiler window keeps adjacent days of one episode out); the "
+            "\u201ceffective\u201d count discounts for how unevenly they are weighted."
         ),
         color="info",
     )
@@ -283,96 +292,66 @@ def render_precedent_tab(
     if _scored:
         render_section_header(
             title="Analog Skill — Term Structure",
-            description=("Walk-forward IC (predicted vs realized) at each horizon (1→60d) — "
-                         "the analog matcher's forward skill is NOT one number; it varies "
-                         "by holding period. Bars = rank IC; hover for hit-rate and n."),
+            description=("Walk-forward, at each horizon: how often the matcher called direction "
+                         "right, against simply assuming the target's own past drift. Bars = "
+                         "the difference in points; coloured only where it is two standard "
+                         "errors from zero. Hover for the rank IC and n."),
             icon="bar-chart",
             accent="cyan",
         )
         _hs_sorted = sorted(_scored.keys())
-        _ic_vals = [_scored[h]["ic"] for h in _hs_sorted]
-        # COLOUR BY EDGE, NOT BY IC. They disagree, and colouring by IC paints
-        # the worst horizon green: measured 2026-08-17, Gold +60d had IC +0.19
-        # (positive, green) while its directional edge was -11.1pp — the matcher
-        # called direction worse than a constant guess. IC ranks magnitudes;
-        # edge is what a directional read is worth. A "can this be believed?"
-        # panel must be coloured by the second.
         _edges = [_scored[h].get("edge", float("nan")) for h in _hs_sorted]
-        _bar_colors = [
-            chart_color("emerald") if (np.isfinite(e) and e > 0)
-            else chart_color("rose") if np.isfinite(e)
-            else (chart_color("emerald") if v > 0 else chart_color("rose"))
-            for e, v in zip(_edges, _ic_vals)
-        ]
-        # Carry the hit-rate's NULL alongside it. A bare "hit-rate 50%" reads as
-        # a coin flip when the benchmark is the unconditional majority direction
-        # of the same windows — 57.8% on Gold, so 50% is materially WORSE than
-        # ignoring the state entirely. `edge` = hit - base is the honest number.
-        _cust = [[_scored[h]["hit"], _scored[h]["n"], _scored[h]["pval"],
-                  _scored[h].get("base", float("nan")),
-                  _scored[h].get("edge", float("nan"))] for h in _hs_sorted]
+        _ts = [_scored[h].get("edge_t", float("nan")) for h in _hs_sorted]
+        # Colour only a MEASURED difference from drift (|t| ≥ 2): the old
+        # sign-of-edge colouring painted noise green or red.
+        _bar_colors = [chart_color("emerald") if np.isfinite(t) and t >= 2.0
+                       else chart_color("rose") if np.isfinite(t) and t <= -2.0
+                       else chart_rgba("slate", 0.55) for t in _ts]
+        _cust = [[_scored[h]["hit"], _scored[h].get("base", float("nan")), _scored[h]["n"],
+                  _scored[h]["ic"], _scored[h].get("edge_se", float("nan")),
+                  _scored[h].get("edge_t", float("nan"))] for h in _hs_sorted]
         _fig_ts = go.Figure()
         _fig_ts.add_trace(go.Bar(
-            x=[f"+{h}d" for h in _hs_sorted], y=_ic_vals,
-            marker=dict(color=_bar_colors, opacity=0.85),
+            x=[f"+{h}d" for h in _hs_sorted], y=_edges,
+            marker=dict(color=_bar_colors),
+            error_y=dict(type="data", array=[2 * c[4] if np.isfinite(c[4]) else 0 for c in _cust],
+                         color=chart_rgba("slate", 0.45), thickness=1),
             customdata=_cust,
-            hovertemplate=("Horizon %{x}<br>IC %{y:+.2f}<br>Hit-rate %{customdata[0]:.0f}%"
-                           " vs base %{customdata[3]:.0f}%"
-                           "<br>Edge %{customdata[4]:+.1f}pp"
-                           "<br>n=%{customdata[1]} · p=%{customdata[2]:.3f}<extra></extra>"),
+            hovertemplate=("Horizon %{x}<br>Hit %{customdata[0]:.1f}% vs drift %{customdata[1]:.1f}%"
+                           "<br>Edge %{y:+.1f} ± %{customdata[4]:.1f} pts (t %{customdata[5]:+.2f})"
+                           "<br>Rank IC %{customdata[3]:+.3f} · n=%{customdata[2]}<extra></extra>"),
         ))
         _fig_ts.add_hline(y=0, line_color=chart_rgba("slate", 0.35), line_width=1)
-        _layout_ts = chart_layout(height=300, show_legend=False)
-        _fig_ts.update_layout(**_layout_ts)
-        style_axes(_fig_ts, y_title="Walk-forward IC (Spearman)", x_title="Holding horizon")
-        # Bar HEIGHT is IC, bar COLOUR is edge, and they can disagree — a tall
-        # green-looking bar with a negative edge is exactly the case this panel
-        # exists to expose, so the mismatch is deliberate and has to be stated
-        # or it reads as a rendering bug.
-        render_note(
-            "Bar height = rank IC (does the prediction order outcomes?). "
-            "Bar colour = directional edge vs the base rate (is acting on the "
-            "direction worth anything?). A tall bar in red means the matcher "
-            "ranks magnitudes but calls direction worse than assuming the "
-            "majority — hover for both numbers."
-        )
-        render_chart_panel(_fig_ts, "analog_skill_term_structure", units="Spearman IC", windowed=False)
+        _fig_ts.update_layout(**chart_layout(height=300, show_legend=False))
+        style_axes(_fig_ts, y_title="Hit rate − drift's (points)", x_title="Holding horizon")
+        render_chart_panel(_fig_ts, "analog_skill_term_structure", units="points vs drift · ±2 SE",
+                           windowed=False)
 
-        # Plain-language read: best horizon + whether the forecast horizon is
-        # where the edge actually lives.
-        # "Strongest" must mean strongest AT DECIDING, so rank by edge where it
-        # exists. Ranking by IC announced +60d as strongest on Gold — the
-        # horizon with the most negative edge in the whole term structure.
-        def _rank_key(h):
-            e = _scored[h].get("edge", float("nan"))
-            return (0, e) if np.isfinite(e) else (-1, _scored[h]["ic"])
-        _best_h = max(_scored, key=_rank_key)
-        _best = _scored[_best_h]
-        _lens_note = ""
-        if fwd_horizon in _scored and _best_h != fwd_horizon:
-            _lens_note = (f" · forecast horizon {fwd_horizon}d reads "
-                          f"{_scored[fwd_horizon]['ic']:+.2f}, not the strongest")
-        elif fwd_horizon in _scored:
-            _lens_note = f" · forecast horizon {fwd_horizon}d is also the strongest"
-        _edge = _best.get("edge", float("nan"))
-        _base = _best.get("base", float("nan"))
-        _edge_txt = (f" · hit-rate {_best['hit']:.0f}% vs base rate {_base:.0f}% "
-                     f"({_edge:+.1f}pp)") if np.isfinite(_edge) else (
-                     f" · hit-rate {_best['hit']:.0f}%")
+        _n_meas = sum(1 for t in _ts if np.isfinite(t) and t >= 2.0)
+        _n_neg = sum(1 for t in _ts if np.isfinite(t) and t <= -2.0)
         render_note(
-            f"Strongest at +{_best_h}d · IC {_best['ic']:+.2f} (p={_best['pval']:.3f})"
-            f"{_edge_txt} over {_best['n']} windows{_lens_note}"
+            (f"The matcher beat drift by two standard errors at {_n_meas} of {len(_ts)} horizons"
+             + (f" and lost to it at {_n_neg}" if _n_neg else "") + ". "
+             if _n_meas or _n_neg else
+             f"At none of the {len(_ts)} horizons does the matcher differ from drift by two "
+             f"standard errors. ")
+            + "No horizon is singled out as \u201cstrongest\u201d: the best of six noisy "
+              "numbers is selected, not measured."
         )
-        # State it plainly when the matching is not adding anything. Measured
-        # 2026-08-17 the edge was negative at every horizon on Gold and Copper,
-        # so this is the expected reading, not an exceptional warning.
-        if np.isfinite(_edge) and _edge <= 0:
-            render_note(
-                "Negative edge: at this horizon the analog matching did not beat "
-                "simply assuming the majority direction of the same windows. Read "
-                "the base rate below as context for what the state has historically "
-                "preceded, not as a directional forecast."
-            )
+        # This target's own calibration at the forecast horizon: when the analogs
+        # leaned clearly away from drift, did the outcome follow them?
+        _cal = (_scored.get(fwd_horizon) or {}).get("calib") or {}
+        _parts = []
+        for key, word in (("above", "above"), ("below", "below")):
+            c = _cal.get(key)
+            if c and c.get("n"):
+                _parts.append(f"on the {c['n']} windows where they sat 10+ points {word} drift "
+                              f"(said {c['said']:.0f}% vs drift {c['drift']:.0f}%), "
+                              f"{c['rose']:.0f}% rose")
+        if _parts:
+            render_note(f"Calibration at +{fwd_horizon}d on this target — "
+                        + "; ".join(_parts) + ". A calibrated matcher would put the outcome "
+                        "near what it said, not near drift.")
 
     # (The 'Analog Predictions Over Time' section stood here: a per-as-of-date
     # predicted-vs-realised scatter for the active horizon. It restated, at

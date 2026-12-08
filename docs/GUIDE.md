@@ -74,8 +74,9 @@ estimators' origin does not move from day to day.
   views carry weight, the regime underneath.
 - **Convergence** — sign agreement beside its 5-session-return stand-in, the
   consensus, lean against lean, the divergences table (descriptive).
-- **Precedent** — the base rate with its distinct-episode count, the matcher's
-  skill at every horizon, the closest analogs.
+- **Precedent** — the base rate against the target's own drift, with its
+  distinct-episode count; the matcher's hit rate against drift's at every
+  horizon (±2 SE) and its calibration on this target; the closest analogs.
 - **System** — each engine's lean IC, the call's record by side for this target
   and its class, how the gap has closed (price vs fair value, by side),
   data-layer health. Every IC is read against its own standard error.

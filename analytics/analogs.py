@@ -331,6 +331,10 @@ KERNEL_BANDWIDTH = 0.5
 #: Mahalanobis units from anything in the record.
 UNPRECEDENTED_P = 0.999
 
+#: Points by which the analogs' share that rose must differ from the drift
+#: share for a window to count in the calibration split.
+CALIB_BAND = 10.0
+
 
 def _match(
     pool_F: np.ndarray,
@@ -404,6 +408,37 @@ def _current_position(feat: pd.DataFrame) -> int:
     return len(feat) - 1
 
 
+def _forward_pct(price: np.ndarray, pos: np.ndarray, h: int, lag: int) -> np.ndarray:
+    """``h``-session return (%) entered at the close after each position; NaN when open."""
+    pos = np.asarray(pos, dtype=np.int64)
+    out = np.full(len(pos), np.nan)
+    ok = pos + lag + h < len(price)
+    ent, tgt = pos[ok] + lag, pos[ok] + lag + h
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out[ok] = np.where(price[ent] > 0, (price[tgt] / price[ent] - 1.0) * 100.0, np.nan)
+    return out
+
+
+def pool_drift(price: np.ndarray, pool_pos: np.ndarray, hold_horizons, lag: int = EXECUTION_LAG) -> dict:
+    """The target's own drift over the SAME settled pool the analogs come from.
+
+    ``{h: {"positive_pct", "median", "n"}}`` — the share of every settled
+    ``h``-session window that rose, and its median return. This is the number
+    a base rate has to be read against. Audited Dec 2026 on 28 targets: the
+    share of analogs that rose carries no information beyond it — when the
+    analogs said 25% rose, 57.7% did; when they said 88%, 53.5% did; the
+    outcome sat at the target's own drift (~56%) whatever the analogs said.
+    """
+    out = {}
+    for h in hold_horizons:
+        v = _forward_pct(price, pool_pos, int(h), lag)
+        v = v[np.isfinite(v)]
+        out[int(h)] = ({"positive_pct": float((v > 0).mean() * 100.0), "median": float(np.median(v)),
+                        "n": int(len(v))} if len(v) else {"positive_pct": float("nan"),
+                                                           "median": float("nan"), "n": 0})
+    return out
+
+
 def find_similar_periods(
     ts: pd.DataFrame,
     target_col: str,
@@ -468,6 +503,7 @@ def find_similar_periods(
 
     price_all = feat["Price"].to_numpy(dtype=np.float64)
     asof = feat["Date"].iloc[cur_pos]
+    base = pool_drift(price_all, historical.index.to_numpy(), hold_horizons, lag)
     results: list[dict] = []
 
     def _num(r, key, default=0.0):
@@ -510,6 +546,7 @@ def find_similar_periods(
             "_pool_median_distance": m["median_distance"],
             "_unprecedented": m["unprecedented"],
             "_nearest_distance": m["nearest"],
+            "_base": base,
             "_asof": (pd.Timestamp(asof).strftime("%Y-%m-%d")
                       if not isinstance(asof, (int, np.integer)) else str(asof)),
         })
@@ -530,7 +567,13 @@ def _weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> flo
 def summarize_forward(periods: list[dict], hold_horizons: tuple[int, ...]) -> dict[int, dict]:
     """Kernel-weighted forward-return base rate, with its own uncertainty.
 
-    Per horizon: ``{median, positive_pct, n, n_eff, p25, p75, usable, note}``.
+    Per horizon: ``{median, positive_pct, n, n_eff, p25, p75, usable, note,
+    base_positive_pct, base_median, excess_positive, excess_median}``.
+
+      • ``base_*`` are the target's own drift over the same settled pool
+        (:func:`pool_drift`); ``excess_*`` the base rate minus it. A "68% rose"
+        on an instrument whose every window rose 65% of the time is drift,
+        not precedent.
 
       • ``median`` / ``positive_pct`` are WEIGHTED by analog closeness, so a
         near-exact precedent counts for more than a loose one.
@@ -550,6 +593,7 @@ def summarize_forward(periods: list[dict], hold_horizons: tuple[int, ...]) -> di
     if not periods:
         return out
     unprecedented = bool(periods[0].get("_unprecedented", False))
+    base_all = periods[0].get("_base") or {}
 
     for h in hold_horizons:
         h = int(h)
@@ -571,11 +615,21 @@ def summarize_forward(periods: list[dict], hold_horizons: tuple[int, ...]) -> di
             note = (f"Effective sample {n_eff:.1f} (of {len(vals)} analogs) — "
                     "too concentrated on one episode to read as a base rate.")
 
+        b = base_all.get(h) or {}
+        b_pos, b_med = b.get("positive_pct", float("nan")), b.get("median", float("nan"))
+        med = _weighted_quantile(vals, wts, 0.50)
         out[h] = {
-            "median": _weighted_quantile(vals, wts, 0.50),
+            "median": med,
             "p25": _weighted_quantile(vals, wts, 0.25),
             "p75": _weighted_quantile(vals, wts, 0.75),
             "positive_pct": pos_pct,
+            # The target's own drift over the same pool, and the base rate
+            # relative to it — the only form in which a base rate says anything
+            # about THIS state rather than about the instrument's trend.
+            "base_positive_pct": float(b_pos),
+            "base_median": float(b_med),
+            "excess_positive": float(pos_pct - b_pos) if np.isfinite(b_pos) else float("nan"),
+            "excess_median": float(med - b_med) if np.isfinite(b_med) else float("nan"),
             "n": len(vals),
             "n_eff": n_eff,
             "usable": usable,
@@ -615,14 +669,17 @@ def analog_prediction_series(
 
     Columns: ``Date``; ``Predicted`` — the kernel-weighted median +H return
     (%); ``PositivePct`` — the kernel-weighted share of analogs that rose (the
-    number the hero's precedent gate reads); ``Realized`` — the actual +H
-    return (%; NaN while its window is open). The final row is always the
+    number the hero's precedent gate reads); ``DriftPct`` / ``DriftMedian`` —
+    the share of ALL settled +H windows in the same pool that rose, and their
+    median (the target's own drift, known at the as-of date); ``Realized`` —
+    the actual +H return (%; NaN while its window is open). The final row is always the
     latest published as-of date, appended off-stride if needed, so the series
     ends at the prediction the Precedent page shows.
     """
     feat, feature_cols = _build_feature_frame(ts, mom_window)
     if feat.empty or len(feature_cols) < 2:
-        return pd.DataFrame(columns=["Date", "Predicted", "PositivePct", "Realized"])
+        return pd.DataFrame(columns=["Date", "Predicted", "PositivePct", "DriftPct", "DriftMedian",
+                                     "Realized"])
 
     H = int(hold_horizon)
     lag = int(EXECUTION_LAG)
@@ -643,6 +700,7 @@ def analog_prediction_series(
     if last >= start and (not as_of_grid or as_of_grid[-1] != last):
         as_of_grid = [t for t in as_of_grid if t < last] + [last]
 
+    fwd_all = _forward_pct(price, np.arange(n), H, lag)
     rows: list[dict] = []
     for t in as_of_grid:
         if not published[t]:
@@ -670,14 +728,19 @@ def analog_prediction_series(
         wk = w[ok]
         realized = ((price[t + lag + H] / price[t + lag] - 1) * 100.0
                     if (t + lag + H < n and price[t + lag] > 0) else np.nan)
+        drift = fwd_all[pool_pos]
+        drift = drift[np.isfinite(drift)]
         rows.append({
             "Date": pd.Timestamp(dates[t]) if not isinstance(dates[t], (int, np.integer)) else dates[t],
             "Predicted": _weighted_quantile(fwd, wk, 0.50),
             "PositivePct": float(wk[fwd > 0].sum() / wk.sum() * 100.0),
+            "DriftPct": float((drift > 0).mean() * 100.0) if len(drift) else np.nan,
+            "DriftMedian": float(np.median(drift)) if len(drift) else np.nan,
             "Realized": float(realized) if np.isfinite(realized) else np.nan,
         })
 
-    return pd.DataFrame(rows, columns=["Date", "Predicted", "PositivePct", "Realized"])
+    return pd.DataFrame(rows, columns=["Date", "Predicted", "PositivePct", "DriftPct", "DriftMedian",
+                                       "Realized"])
 
 
 def analog_skill_by_horizon(
@@ -700,9 +763,18 @@ def analog_skill_by_horizon(
       ``ic``     — Spearman rank IC of the predicted median vs realized +H,
       ``ic_pos`` — the same for ``PositivePct − 50`` (the precedent gate's
                    directional read),
-      ``hit``    — directional hit rate of the median, in [0, 100],
-      ``base`` / ``edge`` — the majority-direction rate on the same windows,
-                   and ``hit − base``,
+      ``hit``    — directional hit rate of the analogs' majority (share that
+                   rose ≥ 50% → up), in [0, 100], on windows where price moved,
+      ``base``   — the hit rate of assuming the target's own past drift
+                   (the direction most of the pool's +H windows took, known at
+                   the time), scored like ``hit`` on windows where price moved,
+      ``edge`` / ``edge_se`` / ``edge_t`` — ``hit − base``, paired window by
+                   window, with its standard error and t,
+      ``majority`` — the majority direction of the same windows (hindsight;
+                   context only),
+      ``calib``  — on windows where the analogs' share that rose sat at least
+                   ``CALIB_BAND`` points above / below the drift share: how
+                   many, what they said, the drift, and what share rose,
       ``n``      — completed windows; ``pval`` — two-sided p of ``ic``;
       ``df``     — the predicted/realized frame.
 
@@ -726,31 +798,70 @@ def analog_skill_by_horizon(
             continue
         pred = df["Predicted"].to_numpy(dtype=np.float64)
         ppos = df["PositivePct"].to_numpy(dtype=np.float64) - 50.0
+        dpos = df["DriftPct"].to_numpy(dtype=np.float64)
         real = df["Realized"].to_numpy(dtype=np.float64)
-        done = np.isfinite(real) & np.isfinite(pred)
+        # Scored on windows where price moved: a flat window has no direction
+        # to call, and on stale-print series (Cotton, Jeera, FX at 1d) they are
+        # common enough to decide a hit rate on their own.
+        done = np.isfinite(real) & (real != 0) & np.isfinite(pred) & np.isfinite(dpos)
         n_done = int(done.sum())
-        ic = ic_pos = hit = pval = float("nan")
-        base = edge = float("nan")
+        rec = {k: float("nan") for k in ("ic", "ic_pos", "hit", "pval", "base", "edge", "edge_se",
+                                          "edge_t", "majority")}
+        calib: dict = {}
         if n_done >= int(min_windows):
             _ic, _pv = _spearmanr(pred[done], real[done])
-            ic = float(_ic) if np.isfinite(_ic) else float("nan")
-            pval = float(_pv) if np.isfinite(_pv) else float("nan")
+            rec["ic"] = float(_ic) if np.isfinite(_ic) else float("nan")
+            rec["pval"] = float(_pv) if np.isfinite(_pv) else float("nan")
             _icp, _ = _spearmanr(ppos[done], real[done])
-            ic_pos = float(_icp) if np.isfinite(_icp) else float("nan")
-            hit = float(np.mean(np.sign(pred[done]) == np.sign(real[done])) * 100.0)
+            rec["ic_pos"] = float(_icp) if np.isfinite(_icp) else float("nan")
+            # Both sides call direction the same way: the majority of their
+            # windows (share that rose ≥ 50% → up). For the matcher that is
+            # ``PositivePct``, the number the Read and the page show; its
+            # median is often exactly 0 on stale-print series and would never
+            # score.
+            m_dir = np.where(ppos[done] >= 0.0, 1.0, -1.0)
+            right = (m_dir == np.sign(real[done])).astype(float)
+            rec["hit"] = float(right.mean() * 100.0)
 
-            # THE HIT RATE'S OWN NULL, reported beside it.
+            # THE HIT RATE'S OWN NULL is the target's drift, known at the time.
             #
-            # A 50% hit rate looks like a coin flip, but the benchmark is the
-            # unconditional majority direction of the SAME realized windows,
-            # which on a trending asset is well above half: measured
-            # 2026-08-17 the base rate was 57.8% (Gold) and 53.5-57.0%
-            # (Copper) while the matcher scored 43.0-51.8% — worse than always
-            # predicting the majority direction, with nothing on screen saying
-            # so. `edge` = hit − that null is the honest headline.
+            # ``base`` is the hit rate of a forecaster that ignores the state
+            # and calls the direction the target's past windows mostly took —
+            # what anyone could have said without the matcher. ``edge`` is the
+            # matcher's hit rate minus it, PAIRED window by window, with its
+            # standard error; the matcher is shown as skilled only at
+            # ``edge_t`` ≥ 2. (The comparator used to be the majority
+            # direction of the same windows — a hindsight number no forecaster
+            # could have used, and an edge > 0 by any margin counted as
+            # skill.) Audited Dec 2026, 28 targets at 10 sessions: matcher
+            # 52.4%, drift 54.5%; no target beats drift by 2 SE and six lose
+            # to it. Over all 168 target × horizon cells, 3 beat it (chance
+            # level) and 39 lose to it, mostly equity indices.
+            # Drift's call: the direction the pool's past windows mostly took
+            # (never "flat" — a zero median would never score and flatter the
+            # matcher on exactly those stale series).
+            drift_dir = np.where(dpos[done] >= 50.0, 1.0, -1.0)
+            drift_right = (drift_dir == np.sign(real[done])).astype(float)
+            d = right - drift_right
+            rec["base"] = float(drift_right.mean() * 100.0)
+            rec["edge"] = float(d.mean() * 100.0)
+            sd = float(d.std(ddof=1)) if n_done > 1 else float("nan")
+            rec["edge_se"] = float(sd / np.sqrt(n_done) * 100.0) if np.isfinite(sd) else float("nan")
+            rec["edge_t"] = (float(rec["edge"] / rec["edge_se"])
+                             if np.isfinite(rec["edge_se"]) and rec["edge_se"] > 0 else float("nan"))
             up = float(np.mean(real[done] > 0))
-            base = float(max(up, 1.0 - up) * 100.0)
-            edge = float(hit - base)
-        out[H] = {"ic": ic, "ic_pos": ic_pos, "hit": hit, "base": base, "edge": edge,
-                  "n": n_done, "pval": pval, "df": df}
+            rec["majority"] = float(max(up, 1.0 - up) * 100.0)
+
+            # Calibration on this target: when the analogs leaned clearly away
+            # from drift, did outcomes follow them? ``said`` is the share of
+            # analogs that rose, ``drift`` the target's own share, ``rose``
+            # what happened.
+            exc = (df["PositivePct"].to_numpy(dtype=np.float64) - dpos)[done]
+            for key, sel in (("above", exc >= CALIB_BAND), ("below", exc <= -CALIB_BAND)):
+                if sel.sum():
+                    calib[key] = {"n": int(sel.sum()),
+                                  "said": float(np.mean(df["PositivePct"].to_numpy(dtype=np.float64)[done][sel])),
+                                  "drift": float(np.mean(dpos[done][sel])),
+                                  "rose": float(np.mean(real[done][sel] > 0) * 100.0)}
+        out[H] = rec | {"n": n_done, "calib": calib, "df": df}
     return out

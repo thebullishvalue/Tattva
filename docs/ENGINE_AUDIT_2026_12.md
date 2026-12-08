@@ -109,11 +109,49 @@ side is t −0.14 against a bar of 2. Every row of the Read is neutral, because
 no reading has changed how Gold's claims went. The page that used to say
 "Engine Agreement 59%" now shows that a 5-session-return stand-in agrees 63%.
 
+## Precedent (3.5.0): the analog base rate, walked forward
+
+**How it works.** Each session's state (momentum, realised volatility, Mūla's
+window breadth, FVO, stress, confidence, the ECM weights and κ̂) is matched by
+Mahalanobis distance against settled history; up to 40 distinct episodes
+(Theiler window 60 sessions) are kernel-weighted, and the share that rose
+over each horizon is the base rate. The Read used it when the matcher's
+walk-forward hit rate beat "the majority direction of the same windows" by
+any margin.
+
+Walked forward on all 28 targets with the live estimator, at every horizon,
+with the target's own drift computed over the same settled pool at each date:
+
+| Horizon | Matcher hit | Drift hit | Beat drift (t ≥ 2) | Lost to drift (t ≤ −2) | Rank IC |
+|---|---|---|---|---|---|
+| 1 | 50.7% | 52.0% | 2 | 9 | −0.00 |
+| 3 | 50.3% | 53.1% | 0 | 10 | −0.02 |
+| 5 | 51.3% | 54.4% | 0 | 8 | −0.00 |
+| 10 | 52.4% | 54.5% | 0 | 6 | −0.02 |
+| 20 | 54.2% | 56.4% | 0 | 4 | −0.00 |
+| 60 | 54.2% | 59.0% | 1 | 2 | −0.09 |
+
+(Hit = the analogs' majority direction; drift = the direction the target's
+past windows mostly took, known at the time; windows where price did not
+move are not scored.)
+
+| # | Finding | Measured | Resolution |
+|---|---|---|---|
+| P1 | **The share that rose is uncalibrated.** It moves; outcomes do not. | 10 sessions, 7,058 pooled forecasts: said 25% → 57.7% rose; 43% → 56.8%; 61% → 55.7%; 88% → 53.5%. Outcomes sit at drift (~56%) | Every base rate is printed against the target's drift over the same pool (`pool_drift`; `base_positive_pct`, `excess_positive`). |
+| P2 | **The matcher loses to drift.** Of 168 target × horizon cells it beats drift by 2 SE in 3 (chance) and loses in 39, concentrated on equity indices, whose secular rise the state-matched episodes ignore. | Table above | Skill is graded against the causal drift rule, paired, with SE and t (`edge`, `edge_se`, `edge_t`). |
+| P3 | **"Skilled" was any positive edge, against a hindsight null.** The comparator was the majority direction of the same realised windows — not knowable when forecasting — and edge > 0 by any margin let precedent tone the Read. | — | The Read uses precedent only at `edge_t` ≥ 2 against drift, and then reads agreement as the share that rose *minus* drift. No target qualifies today. |
+| P4 | **The "agrees" split was backwards in practice.** | Cheap claims, analogs agree: −0.03% vs drift; disagree: +0.78% (10 sessions) | Superseded by P3. |
+| P5 | **No feature set rescues it.** | 10-session IC: live −0.024, market-only (momentum, vol, stress) −0.010, without Mūla −0.001, Mūla-only −0.012 | Features unchanged; nothing to tune toward. |
+| P6 | **Stress, the one reading with a positive median IC in the second pass (+0.068 on 82% of targets), is one series counted 28 times.** | Cross-target correlation 0.95. Date-clustered by class at 10 sessions: US +0.098 ± 0.061, India +0.071 ± 0.063, commodities +0.069 ± 0.060, crypto +0.002, FX −0.014; later-half ICs ≈ 0; carried by the 2016, 2020 and 2022 episodes | Not adopted. Recorded here so it is not re-discovered as an edge. |
+| P7 | **The page headline picked the "strongest" of six horizons** (by edge, without its noise), and coloured bars by the sign of the edge; analog cards coloured the valuation state. | — | Bars are the edge against drift with ±2 SE whiskers, coloured only at \|t\| ≥ 2; the headline counts horizons that beat or lose to drift; the target's own calibration is printed; state chips are uncoloured. |
+| P8 | **A flat window decided hit rates on stale-print series.** A zero median never scores, which first made the matcher look skilled on Cotton and Copper at 1 day (an artefact of this audit's own first comparator). | Cotton 1d "t +33" before the fix | Both sides call direction as their majority (share rose ≥ 50%); windows where price did not move are not scored. |
+
 ## Scripts
 
 `harness2.py` (all targets, views, OHLCV), `mula_probe.py`, `mula_pred.py`,
 `mula_horizon.py`, `mula_slow.py`, `mula_partial.py`, `structural.py`,
 `trend_ab.py`, `swayam_probe.py`, `swayam_after.py`; second pass: `conv.py`
 (convergence, divergences, agreement vs stand-in), `sec.py` (every displayed
-reading's IC and what it restates) — run against a pickled
+reading's IC and what it restates); precedent: `prec.py` (walk-forward, four
+feature sets), `an.py`, `live.py`, `stress.py`, `skill_new.py` — run against a pickled
 panel; kept with the session's audit outputs, not in the repository.

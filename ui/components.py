@@ -1200,34 +1200,52 @@ def build_hero_verdict(
          + " " + record_sentence(own, "on this target they"))
 
     # ── 6. Did it pay the last times this state occurred? ───────────────
+    # Every base rate is read against the target's own drift over the same
+    # pool: "68% rose" on an instrument whose every window rose 65% of the
+    # time is drift, not precedent. The matcher earns a say only when its
+    # walk-forward beats assuming that drift by EVIDENCE_T standard errors
+    # (analytics.analogs.analog_skill_by_horizon). Audited Dec 2026: no
+    # target clears it, and the share of analogs that rose was uncalibrated
+    # (25% said → 58% rose; 88% said → 54% rose).
     p_n = _f(precedent, "n_eff", 0.0) or 0.0
     p_pos = _f(precedent, "positive_pct")
+    p_base = _f(precedent, "base_positive_pct")
     p_h = int((precedent or {}).get("horizon", h) or h)
     usable = bool((precedent or {}).get("usable", True))
     sk_edge, sk_n = _f(precedent_skill, "edge"), int((precedent_skill or {}).get("n", 0) or 0)
-    skilled = sk_edge is not None and sk_edge > 0 and sk_n >= 20
+    sk_t, sk_base, sk_hit = (_f(precedent_skill, "edge_t"), _f(precedent_skill, "base"),
+                             _f(precedent_skill, "hit"))
+    skilled = sk_t is not None and sk_t >= _EVIDENCE_T and sk_n >= 20
     if precedent and usable and p_n >= min_precedent_n and p_pos is not None:
-        base_txt = (f"{p_pos:.0f}% of the closest analogs rose over the next {p_h}d "
-                    f"(≈{p_n:.0f} effective episodes; median "
+        base_txt = (f"{p_pos:.0f}% of the closest analogs rose over the next {p_h}d"
+                    + (f", against {p_base:.0f}% of every {p_h}-session window on this target"
+                       if p_base is not None else "")
+                    + f" (≈{p_n:.0f} effective episodes; median "
                     f"{(_f(precedent, 'median', 0.0) or 0.0):+.2f}%).")
         if not skilled:
-            why = ("its walk-forward hit rate is "
-                   f"{sk_edge:+.1f} points against its base over {sk_n} windows"
-                   if sk_edge is not None and sk_n else "it has too few completed windows to grade")
+            why = (f"in walk-forward it called direction right {sk_hit:.0f}% of the time against "
+                   f"{sk_base:.0f}% for simply assuming the target's own drift "
+                   f"({sk_edge:+.1f} points, t {sk_t:+.2f}, {sk_n} windows)"
+                   if sk_hit is not None and sk_base is not None and sk_t is not None and sk_n
+                   else "it has too few completed windows to grade")
             _add("precedent", 0.5, "matcher unproven",
-                 f"{base_txt} The matcher has no measured skill at this horizon: {why}.")
+                 f"{base_txt} The matcher has not beaten drift at this horizon: {why}.", tone="neutral")
         else:
-            p_bull = p_pos / 100.0
-            agree = p_bull if dir_ > 0 else 1.0 - p_bull if dir_ < 0 else 0.5
+            exc = (p_pos - p_base) if p_base is not None else (p_pos - 50.0)
+            agree = 0.5 + (exc / 100.0) * (1 if dir_ > 0 else -1 if dir_ < 0 else 0)
             label = ("nothing to test" if dir_ == 0 else
                      "precedent agrees" if agree > 0.55 else
                      "precedent disagrees" if agree < 0.45 else "precedent split")
-            _add("precedent", _gate(agree, 0.35, 0.65), label, base_txt)
+            _add("precedent", _gate(agree, 0.35, 0.65), label,
+                 base_txt + f" The matcher has beaten drift here (t {sk_t:+.2f}).",
+                 tone=("supports" if agree > 0.55 else "against" if agree < 0.45 else "neutral")
+                 if dir_ else "neutral")
     else:
         why = str((precedent or {}).get("note") or "").strip()
         _add("precedent", 0.5, "no usable precedent",
              (why + " " if why else "")
-             + f"≈{p_n:.0f} effective analogs (need {min_precedent_n}) — too few to read as a base rate.")
+             + f"≈{p_n:.0f} effective analogs (need {min_precedent_n}) — too few to read as a base rate.",
+             tone="neutral")
 
     # ── The word ────────────────────────────────────────────────────────
     state = str((mula or {}).get("valuation_state") or "").upper()

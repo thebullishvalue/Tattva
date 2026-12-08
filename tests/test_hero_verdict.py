@@ -9,8 +9,8 @@ BAD = dict(n_claims=4000, hit=47.0, base=52.0, excess_bps=-30.0, t=-1.1)
 RECORD = dict(asset_class="commodity", n_claims=8000, hit=51.0, base=50.0, t=0.6,
               long=GOOD, short=BAD)
 CALL = dict(n_claims=300, hit=55.0, base=52.0, excess_bps=20.0, t=0.5, long=GOOD, short=BAD)
-PREC = dict(n_eff=14.2, positive_pct=68, horizon=10, median=1.2, usable=True)
-SKILL = dict(edge=4.0, n=60, hit=58.0, base=54.0)
+PREC = dict(n_eff=14.2, positive_pct=68, base_positive_pct=55, horizon=10, median=1.2, usable=True)
+SKILL = dict(edge=4.0, edge_t=2.4, n=60, hit=58.0, base=54.0)
 
 
 def _v(**kw):
@@ -101,6 +101,17 @@ def test_precedent_counts_only_when_the_matcher_has_skill():
     assert unproven["precedent"]["label"] == "matcher unproven"
     assert unproven["precedent"]["tone"] == "neutral"
     assert {g["name"]: g for g in _v(precedent_skill=None)["evidence"]}["precedent"]["label"] == "matcher unproven"
+
+
+def test_precedent_is_read_against_drift_and_needs_two_standard_errors():
+    # A positive edge inside its noise is not skill (it used to be: edge > 0 sufficed).
+    lucky = {g["name"]: g for g in _v(precedent_skill=dict(SKILL, edge=3.0, edge_t=1.1))["evidence"]}
+    assert lucky["precedent"]["label"] == "matcher unproven"
+    assert "assuming the target's own drift" in lucky["precedent"]["detail"]
+    # "68% rose" where every window rose 65% is drift, not agreement.
+    drift = {g["name"]: g for g in _v(precedent=dict(PREC, base_positive_pct=65))["evidence"]}
+    assert drift["precedent"]["label"] == "precedent split"
+    assert "against 65% of every 10-session window" in drift["precedent"]["detail"]
 
 
 def test_withheld_session_is_flagged_and_divergence_counts_are_not_a_risk():

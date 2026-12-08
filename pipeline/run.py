@@ -371,21 +371,27 @@ def precedent(prep: PreparedPanel, engine: MulaEngine) -> tuple[dict | None, lis
                        "n": int(row["n"]), "n_eff": float(row.get("n_eff", row["n"])),
                        "p25": float(row.get("p25", float("nan"))),
                        "p75": float(row.get("p75", float("nan"))),
+                       "base_positive_pct": float(row.get("base_positive_pct", float("nan"))),
+                       "base_median": float(row.get("base_median", float("nan"))),
+                       "excess_positive": float(row.get("excess_positive", float("nan"))),
                        "usable": bool(row.get("usable", True)),
                        "note": str(row.get("note", "") or "")}
             sk = analog_skill_by_horizon(ts, prep.target, hold, mom_window=cfg.analog_mom_window,
                                          only=(int(hp),)).get(int(hp))
             if sk:
                 skill = {k: (float(sk[k]) if np.isfinite(sk[k]) else None)
-                         for k in ("hit", "base", "edge", "ic")} | {"n": int(sk["n"]), "horizon": int(hp)}
+                         for k in ("hit", "base", "edge", "edge_se", "edge_t", "ic")} | {
+                    "n": int(sk["n"]), "horizon": int(hp), "calib": sk.get("calib") or {}}
         console.item("Analogs", f"{len(analogs)} similar periods · horizons "
                                  f"{', '.join(f'{x}d' for x in hold)}")
         if summary:
             console.item(f"Base rate · {summary['horizon']}d",
-                         f"median {summary['median']:+.2f}% · {summary['positive_pct']:.0f}% positive · "
+                         f"median {summary['median']:+.2f}% · {summary['positive_pct']:.0f}% positive "
+                         f"(any window {_fmt(summary['base_positive_pct'], '.0f')}%) · "
                          f"n {summary['n']} (≈{summary['n_eff']:.0f} effective)")
         if skill and skill.get("hit") is not None:
-            console.item("Matcher skill", f"hit {skill['hit']:.1f}% vs base {skill['base']:.1f}% · "
+            console.item("Matcher skill", f"hit {skill['hit']:.1f}% vs drift {_fmt(skill['base'], '.1f')}% · "
+                                          f"edge t {_fmt(skill.get('edge_t'), '+.2f')} · "
                                           f"{skill['n']} walk-forward calls")
     except Exception as e:                           # noqa: BLE001 - evidence, not the run
         console.warning(f"Precedent read skipped: {type(e).__name__}: {e}")

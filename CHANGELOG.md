@@ -9,6 +9,39 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.5.0] — 2026-12-08 — *Precedent, read against drift*
+The analog matcher was walked forward on all 28 catalogue targets at every horizon
+(`docs/ENGINE_AUDIT_2026_12.md`, Precedent). The share of analogs that rose is uncalibrated —
+said 25% → 58% rose, said 88% → 54% rose — and the matcher calls direction less often than
+assuming the target's own drift (10 sessions: 52.4% vs 54.5%; 0 of 28 targets beat it). The
+best calibrated estimate of what follows is that drift, so every precedent number is now read
+against it.
+### Added
+- **The drift beside every base rate.** `analytics.analogs.pool_drift` — the share of every
+  settled window in the same pool that rose, and its median — is carried by
+  `summarize_forward` (`base_positive_pct`, `base_median`, `excess_positive`,
+  `excess_median`), the pipeline's precedent summary and the walk-forward
+  (`DriftPct`, `DriftMedian`).
+- **Calibration on the target.** The skill read reports, on windows where the analogs sat
+  10+ points above or below drift, what they said and what share rose.
+- `tests/test_precedent.py`.
+### Changed
+- **Skill is graded against drift, with its noise.** `analog_skill_by_horizon` compares the
+  analogs' majority call to the drift rule's call, paired window by window, and reports
+  `edge`, `edge_se`, `edge_t` (`base` is now drift's hit rate; the hindsight majority moves
+  to `majority`). Windows where price did not move are not scored.
+- **The Read uses precedent only when it beats drift by two standard errors**, and then reads
+  agreement as the share that rose minus drift. Otherwise the row says what the analogs said,
+  what drift says, and the matcher's record against it.
+- **Precedent page:** base-rate cards print drift; the skill chart is the edge against drift
+  with ±2 SE, coloured only when measured; the "strongest horizon" headline (the best of six
+  noisy numbers) is replaced by a count of horizons that beat or lose to drift and the
+  target's own calibration; valuation chips on analog cards are uncoloured.
+### Docs
+- Audit section P1–P8, including why market stress — the one positive median IC in the
+  second pass — is not adopted: it is one series counted 28 times, and date-clustered it is
+  within noise and gone in the later half.
+
 ## [3.4.0] — 2026-12-08 — *One flow, one standard of evidence*
 A second pass over the whole information flow — Mūla, Swayam, convergence, the grades, the
 Read and every page — on all 28 catalogue targets (`docs/ENGINE_AUDIT_2026_12.md`, second

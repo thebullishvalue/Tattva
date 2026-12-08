@@ -36,7 +36,7 @@ It runs on free **yfinance** data. No API keys, no secrets, no database.
 |---|---|---|
 | **Mūla** | *Where should this be trading, given the state of the world?* | A recursive dynamic cointegrating regression of log price on the integrated factors of ~190 macro instruments and on named asset-class blocks, with time-varying coefficients. Publishes a fair-value level, the gap to it, and the gap in units of its one-session predictive spread (the oscillator). An error-correction layer asks whether *price* closes the gap or fair value moves to price. |
 | **Swayam** | *What does the target's own price say?* | Fifteen causal views of the target's own OHLCV (timescale × macro-anchored or price-only × mechanism), each weighted by its own realised skill. Published as net breadth: views reading it oversold minus views reading it overbought. |
-| **Convergence** | *Do the two lean the same way?* | The two leans joined by date: how often they agree in sign, their consensus on a common scale, and the sessions on which they part company. Described, not graded. |
+| **Convergence** | *Do the two lean the same way?* | The two leans joined by date: how often they agree in sign — beside a stand-in that replaces Swayam with the sign of the last five sessions' return, which agrees about as often — their consensus on a common scale, and the sessions on which they part company. Described, not graded. |
 | **Precedent** | *What followed states like today's?* | Mahalanobis analog matching over the system's own state under a Theiler exclusion window — a base rate across 1/3/5/10/20/60 sessions, with the matcher's own walk-forward skill beside it. |
 | **Universe** | *Where does everything stand?* | Mūla on every catalogue target in one scan, cheapest first, each with its own record. |
 
@@ -58,7 +58,9 @@ Then six readings, each with its number: mispricing, price-side reversion,
 cross-section agreement, Swayam's breadth, the record, and precedent. **They
 are shown, not multiplied into a score**, and a reading is coloured only by
 its own measured record on this target — green or red when past claims made
-with that reading differed by two standard errors, amber otherwise.
+with and against that reading differed by two standard errors, uncoloured
+otherwise. A call is licensed by the same bar: its class side two standard
+errors above holding.
 
 ## Quick Start
 

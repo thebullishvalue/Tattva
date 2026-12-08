@@ -43,7 +43,7 @@ from the close.
 independent claims at most, which cannot tell an edge from noise. Claims are
 pooled within the asset class (`studies/pooled_record.py` →
 `data/priors/call_record.json`), and a side is licensed when its pooled excess
-is at least one standard error above zero **and** its hit rate beats the
+is at least two standard errors above zero **and** its hit rate beats the
 any-day base (`core/trust.py`).
 
 **Nothing looks ahead, and it is asserted.** Every published value is a
@@ -63,8 +63,8 @@ estimators' origin does not move from day to day.
 
 ## Reading the Pages
 
-- **Overview** — the read, the class record and this target's own, then the
-  six readings.
+- **Overview** — the read, the class record and this target's own, how much
+  of past gaps' closing price did, then the six readings.
 - **Universe** — every catalogue target's state, gap, percentile and own
   record; open any of them.
 - **Mūla** — price against fair value with the oscillator and its no-claim
@@ -72,12 +72,13 @@ estimators' origin does not move from day to day.
   mispricing is across 1-month / 1-quarter / 1-year windows.
 - **Swayam** — net breadth, the effective number of independent views, which
   views carry weight, the regime underneath.
-- **Convergence** — sign agreement, the consensus, lean against lean, the
-  divergences table.
+- **Convergence** — sign agreement beside its 5-session-return stand-in, the
+  consensus, lean against lean, the divergences table (descriptive).
 - **Precedent** — the base rate with its distinct-episode count, the matcher's
   skill at every horizon, the closest analogs.
 - **System** — each engine's lean IC, the call's record by side for this target
-  and its class, the gap's stationarity statistics, data-layer health.
+  and its class, how the gap has closed (price vs fair value, by side),
+  data-layer health. Every IC is read against its own standard error.
   **Data** — the joined record, exportable.
 
 ## Data

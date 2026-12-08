@@ -33,7 +33,7 @@ from analytics.adaptive import tier_now
 from core.semantics import CLAIM_SIGMA, DEEP_SIGMA, valuation_state
 from ui.theme import (chart_layout, style_axes,
                       chart_color, chart_rgba, grid_rgba)
-from ui.components import (
+from ui.components import (EDGE_TONE, edge_tier, 
     render_kpi_strip,
     ordinal_percentile,
     render_metric_card,
@@ -83,14 +83,6 @@ TOOLTIPS = {
         "not a forecast Tattva stands behind: the subtext is its own walk-forward rank IC "
         "against the realised move, and it is not coloured by sign."
     ),
-    "r2_vs_anchor": (
-        "The published fair value versus the honest competing hypothesis: that price simply "
-        "reverts to its own 252-day trailing mean. Positive = the global cross-section locates "
-        "the level better than the asset's own history does, which is the whole claim of a "
-        "cross-sectional valuation. Note this is deliberately NOT the random-walk test: one "
-        "step ahead, yesterday's close beats any valuation of a near-integrated price, so "
-        "that comparison measures a claim this engine never makes."
-    ),
     "xs_consistency": (
         "Leave-one-block-out agreement: the valuation is refitted with each asset-class block "
         "(rates, credit, energy, …) removed in turn, and this is how far those independent "
@@ -98,10 +90,16 @@ TOOLTIPS = {
         "on which part of the world you ask."
     ),
     "stationarity": (
-        "Augmented Dickey-Fuller test on the gap itself, with its online half-life. A "
-        "stationary gap is necessary for a valuation to mean anything — but not sufficient for "
-        "a trade, because the gap can close by fair value moving rather than price. The "
-        "reversion read above is the price-side test."
+        "Online AR(1) half-life of the gap: sessions for a gap to halve. It measures "
+        "persistence however the gap closes — on most instruments mostly by fair value "
+        "moving — not how fast price converges. The gap is stationary by construction (fair "
+        "value is a forecast that tracks price), so a unit-root test is not shown."
+    ),
+    "price_share": (
+        "After every past claim on this target, the change in the gap over the horizon split "
+        "into the part price moved toward fair value and the part fair value moved toward "
+        "price. 100% = price did all the closing (what a trade earns); 0% = fair value did; "
+        "negative = price moved further away while fair value closed the gap."
     ),
     "model_spread": (
         "How precisely the engine locates the fair-value LEVEL today: the standard deviation "
@@ -206,10 +204,9 @@ def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int
                      + (f"measured IC {_dic:+.3f}" if _dic is not None else "not yet graded")),
          "color_class": "neutral", "tooltip": TOOLTIPS["drift"]},
         {"label": "Walk-Forward IC", "value": f"{ic:+.3f}" if ic is not None else "—",
-         "subtext": f"Mūla's lean, non-overlapping {horizon}d" if ic is not None else "not yet graded",
-         "color_class": ("success" if ic is not None and ic >= 0.05 else
-                         "warning" if ic is not None and ic > 0 else
-                         "danger" if ic is not None else "neutral")},
+         "subtext": (f"Mūla's lean, non-overlapping {horizon}d · {edge_tier(ic, (edge or {}).get('se'))[1].lower()}"
+                     if ic is not None else "not yet graded"),
+         "color_class": EDGE_TONE.get(edge_tier(ic, (edge or {}).get("se"))[0], "neutral")},
     ], max_cols=5, key="mula-read")
 
 
@@ -298,7 +295,7 @@ def _render_fair_value_chart(ts_filtered, x_axis, active_target):
 #  3 · ERROR CORRECTION
 # ═══════════════════════════════════════════════════════════════════════
 
-def _render_error_correction(ts_filtered, x_axis, signal, horizon):
+def _render_error_correction(ts_filtered, x_axis, signal, horizon, read: dict | None = None):
     """Does PRICE close the gap — and which forecast family has been right?
 
     The valuation regression says where fair value is; it cannot say whether
@@ -320,27 +317,29 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon):
 
     w_led = (_num(signal, "w_valuation") or 0.0) + (_num(signal, "w_full") or 0.0)
     kappa = _num(signal, "mula_kappa")
-    gap_hl = _num(signal, "gap_half_life")
     c1, c2, c3 = st.columns(3, gap="small")
     with c1:
         render_metric_card(
             "Price-Side κ̂", f"{kappa:+.4f}/d" if kappa is not None else "—",
             "Response of each day's price change to yesterday's gap. Positive = price "
             "moves toward fair value.",
-            "success" if kappa is not None and kappa > 0 else "danger" if kappa is not None else "neutral",
-            tooltip=TOOLTIPS["reversion"])
+            # A fitted coefficient, not an outcome: the measured closing is beside it.
+            "neutral", tooltip=TOOLTIPS["reversion"])
     with c2:
         render_metric_card(
             "Valuation-Led Weight", f"{w_led:.0%}",
             "Predictive weight on the forecasts that let the gap move price, against a "
             "momentum-only forecast. Below ~40%: momentum has been the better forecaster.",
-            "success" if w_led >= 0.55 else "warning" if w_led >= 0.4 else "danger")
+            "neutral")
     with c3:
+        clo = ((read or {}).get("closure") or {}).get("all") or {}
+        ps, nar = _num(clo, "price_share"), _num(clo, "narrowed_pct")
         render_metric_card(
-            "Gap Half-Life", f"{gap_hl:.0f}d" if gap_hl else "—",
-            "How long the gap itself persists, however it closes — mostly by fair value "
-            "moving on most instruments. Not the speed price converges at.",
-            "info", tooltip=TOOLTIPS["stationarity"])
+            "Price's Share of Closing", f"{ps:.0f}%" if ps is not None else "—",
+            (f"Measured: of the gap that closed after past claims here, the part price did; the "
+             f"rest was fair value moving. Narrowed on {nar:.0f}% of {int(clo.get('n', 0)):,} claims."
+             if ps is not None and nar is not None else "No completed claims to measure yet."),
+            "neutral", tooltip=TOOLTIPS["price_share"])
 
     fig = make_subplots(rows=2, cols=1, row_heights=[0.55, 0.45], shared_xaxes=True,
                         vertical_spacing=0.08)
@@ -378,52 +377,45 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon):
 #  4 · MODEL QUALITY
 # ═══════════════════════════════════════════════════════════════════════
 
-def _render_model_quality_cards(model_stats, signal):
-    """Model Quality — does the cross-section locate this instrument's level?
+def _render_model_quality_cards(model_stats, signal, read: dict | None = None):
+    """Model Quality — what the valuation is made of, measured on this target.
 
-    Read left to right as a chain of increasingly demanding questions. Does the
-    cross-section locate the level better than the asset's own trailing mean
-    does (R² vs Trailing Mean)? Do
-    independent slices of the world agree on the mispricing's sign
-    (Cross-Section)? Is the gap stationary (Stationarity)? And how precisely
-    is the level pinned today (Model Spread)?
-
-    The plain level R² is not shown: a level regression on integrated
-    regressors reads near 1 by construction.
+    Three questions, each answered by a measurement rather than a test that
+    passes by construction. Two cards went in the December 2026 audit: "R² vs
+    Trailing Mean" (0.68–0.94 on every catalogue target — a one-step forecast
+    that tracks price beats a 252-day mean whatever it is worth) and "Gap
+    Stationarity" (ADF p = 0.000 on every target, for the same reason). Both
+    were green everywhere, so neither said anything about this instrument.
+    How the gap has actually closed is measured in the error-correction section
+    above ("Price's Share of Closing"); here, how long it lasts.
     """
     _t = _active_tiers()
     UI_MODEL_SPREAD_LOW = _series_tier("ModelSpread", _t.ui_model_spread_low / 1e4, 0.10) * 1e4
     UI_MODEL_SPREAD_HIGH = _series_tier("ModelSpread", _t.ui_model_spread_high / 1e4, 0.90) * 1e4
-    q2, q3, q4, q5 = st.columns(4, gap="small")
+    rd = read or {}
+    q3, q4, q5 = st.columns(3, gap="small")
 
-    with q2:
-        r2_anchor = float(model_stats.get("r2_vs_anchor", 0.0) or 0.0)
-        render_metric_card(
-            "R² vs Trailing Mean", f"{r2_anchor:+.3f}",
-            "Edge over 'price reverts to its own 252d mean'. Negative = a moving average "
-            "locates fair value better than the global cross-section does.",
-            "success" if r2_anchor > 0.05 else "warning" if r2_anchor > -0.05 else "danger",
-            tooltip=TOOLTIPS["r2_vs_anchor"],
-        )
     with q3:
         xs = _num(signal, "xs_consistency")
+        _xc = rd.get("cross_section") or {}
+        _td = _num(_xc, "t_diff")
         render_metric_card(
             "Cross-Section", f"{xs:.2f}" if xs is not None else "—",
-            "How far independent asset-class slices agree on the sign of today's gap.",
-            "success" if xs is not None and xs >= 0.75 else
-            "warning" if xs is not None and xs >= 0.5 else "danger",
-            tooltip=TOOLTIPS["xs_consistency"],
+            "How far independent asset-class slices agree on the sign of today's gap"
+            + (f" — claims with high vs low agreement differed by t {_td:+.2f} here." if _td is not None
+               else "."),
+            "neutral", tooltip=TOOLTIPS["xs_consistency"],
         )
     with q4:
-        adf_p = _num(signal, "adf_pvalue")
+        hl = _num(signal, "gap_half_life")
+        hist = rd.get("history") or {}
+        typ = _num(hist, "typical")
         render_metric_card(
-            "Gap Stationarity", f"p={adf_p:.3f}" if adf_p is not None else "—",
-            ("The gap is stationary — a valuation is meaningful here." if adf_p is not None and adf_p < 0.05
-             else "Unit root not rejected — the gap may be a permanent re-rating."
-             if adf_p is not None and adf_p > 0.10 else "Borderline — treat the valuation as unproven."),
-            "success" if adf_p is not None and adf_p < 0.05 else
-            "warning" if adf_p is not None and adf_p <= 0.10 else "danger",
-            tooltip=TOOLTIPS["stationarity"],
+            "Gap Half-Life", f"{hl:.0f}d" if hl is not None and hl < 2000 else "—",
+            "How long a gap persists, however it closes"
+            + (f"; a run of one valuation word typically lasts {typ:.0f} sessions." if typ is not None
+               else "."),
+            "neutral", tooltip=TOOLTIPS["stationarity"],
         )
     with q5:
         sp = (_num(signal, "model_spread") or 0.0) * 10000
@@ -494,7 +486,9 @@ def _render_drivers(engine) -> None:
 def _render_window_agreement(ts_filtered, x_axis, signal, windows):
     """How broad and persistent the mispricing is across 1m / 1q / 1y windows.
 
-    Evidence about the claim, not a second claim: no BUY/SELL words here. The
+    Evidence about the claim, not a second claim: no BUY/SELL words and no
+    sign colour here — the window z-scores restate the oscillator (r ≈ 0.8–0.97
+    across the catalogue) and their own forward IC is ≈ 0 (audit, Dec 2026). The
     stack used to be built on 3/5/10-day windows, which made it a two-week
     timing read wearing valuation labels ("OVERSOLD" while the oscillator said
     fair). On month / quarter / year windows it describes the same mispricing
@@ -545,17 +539,20 @@ def _render_window_agreement(ts_filtered, x_axis, signal, windows):
     os_, ob_ = signal.get("oversold_breadth", 0) or 0, signal.get("overbought_breadth", 0) or 0
     n_w = len(windows)
     if abs(cv) >= strong:
-        title, tone = ("BROADLY CHEAP" if cv < 0 else "BROADLY RICH"), ("success" if cv < 0 else "danger")
+        title, tone = ("BROADLY CHEAP" if cv < 0 else "BROADLY RICH"), "neutral"
         body = (f"Window agreement {cv:+.0f} — beyond this instrument's own p90. The gap is unusually "
                 f"{'low' if cv < 0 else 'high'} against its 1m, 1q and 1y history alike.")
     elif abs(cv) >= moderate:
-        title, tone = ("LEANS CHEAP" if cv < 0 else "LEANS RICH"), ("success" if cv < 0 else "danger")
+        title, tone = ("LEANS CHEAP" if cv < 0 else "LEANS RICH"), "neutral"
         body = (f"Window agreement {cv:+.0f} — past p75. Most windows read the gap as "
                 f"{'cheap' if cv < 0 else 'rich'} for this instrument, not all.")
     else:
         title, tone = "NOT UNUSUAL", "neutral"
         body = f"Window agreement {cv:+.0f} — the gap is within its ordinary range on these windows."
-    body += (f" Right now {os_:.0f}% of the {n_w} windows read it cheap and {ob_:.0f}% rich.")
+    body += (f" Right now {os_:.0f}% of the {n_w} windows read it cheap and {ob_:.0f}% rich."
+             " This restates the oscillator on longer windows (across the catalogue the 1-year "
+             "window correlates ≈ 0.95 with it) and has no forward record of its own, so it is "
+             "uncoloured: it says how unusual the gap is, not what follows.")
     render_interpretation_card(title=title, body=body, color=tone)
 
 
@@ -603,15 +600,15 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
         "which forecast family has actually predicted it.",
         icon="crosshair", accent="violet",
     )
-    _render_error_correction(ts_filtered, x_axis, signal, horizon)
+    _render_error_correction(ts_filtered, x_axis, signal, horizon, read)
 
     render_section_header(
         "Model Quality",
-        "Does the cross-section locate this instrument's level at all — and better than its "
-        "own trailing mean?",
+        "What the valuation is made of on this instrument: whether the world's slices agree, "
+        "how long a gap lasts, and how tightly the level is pinned.",
         icon="cpu", accent="violet",
     )
-    _render_model_quality_cards(model_stats, signal)
+    _render_model_quality_cards(model_stats, signal, read)
 
     render_section_header(
         "Walk-Forward Edge",

@@ -89,10 +89,10 @@ def render_universe_tab(df: pd.DataFrame, active_target: str) -> None:
     render_kpi_strip([
         {"label": "Valued", "value": f"{len(ok)}", "subtext": f"of {len(res)} catalogue targets",
          "color_class": "neutral"},
-        {"label": "Cheap", "value": f"{cheap}", "subtext": "half a typical gap below, or more",
-         "color_class": "success"},
-        {"label": "Rich", "value": f"{rich}", "subtext": "half a typical gap above, or more",
-         "color_class": "danger"},
+        {"label": "Cheap", "value": f"{cheap}", "subtext": "half a session's spread below, or more",
+         "color_class": "neutral"},
+        {"label": "Rich", "value": f"{rich}", "subtext": "half a session's spread above, or more",
+         "color_class": "neutral"},
         {"label": "Class-licensed", "value": f"{int(ok['licensed'].sum())}",
          "subtext": "states the record allows calling", "color_class": "accent"},
     ], max_cols=4, key="universe-kpis")

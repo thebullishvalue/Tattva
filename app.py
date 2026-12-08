@@ -110,7 +110,7 @@ from core.trust import class_record
 
 # ── Logger & Config ──────────────────────────────────────────────────────────
 from core.logger_config import console, capture_library_output, route_logging
-from core.config import (ALL_TARGETS, TARGET_CATEGORIES, is_stock_target, DIV_LOOKBACK,
+from core.config import (ALL_TARGETS, TARGET_CATEGORIES, is_stock_target,
                          TIMEFRAME_TRADING_DAYS, FREEFORM_STOCK_CATEGORIES,
                          register_stock_target)
 
@@ -280,29 +280,6 @@ def _render_landing_page() -> None:
     render_outcome_grid(_OUTPUTS)
 
 
-def _recent_divergences(window: int) -> int:
-    """Divergence events within the last ``window`` scored sessions, counted
-    back from the newest scored session (not from the newest event)."""
-    events = st.session_state.get("divergence_events")
-    cdf = st.session_state.get("convergence_df")
-    if events is None or not len(events) or cdf is None or cdf.empty:
-        return 0
-    sessions = pd.DatetimeIndex(pd.to_datetime(cdf.index, errors="coerce")).dropna().sort_values()
-    if not len(sessions):
-        return 0
-    start = sessions[max(0, len(sessions) - int(window))]
-    if "date" in getattr(events, "columns", ()):
-        when = pd.to_datetime(events["date"], errors="coerce")
-    elif isinstance(events.index, pd.DatetimeIndex) or events.index.inferred_type in (
-            "string", "date", "datetime", "datetime64"):
-        # A positional index must never be parsed as dates — pd.to_datetime
-        # reads bare integers as epoch nanoseconds and every row "clears" 1970.
-        when = pd.to_datetime(pd.Series(events.index), errors="coerce")
-    else:
-        return 0
-    return int((when >= start).sum())
-
-
 def _swayam_asof(sw: pd.DataFrame | None, asof) -> pd.Series | None:
     """Swayam's row for the valuation's session — never a later or positional one.
 
@@ -348,9 +325,7 @@ def _compute_hero_verdict(signal: dict, target: str, horizon: int, prep=None) ->
         class_record=class_record(target),
         precedent=st.session_state.get("precedent_summary"),
         precedent_skill=st.session_state.get("precedent_skill"),
-        n_divergences=_recent_divergences(DIV_LOOKBACK),
         horizon_days=int(horizon),
-        div_window=DIV_LOOKBACK,
         min_precedent_n=MIN_EFFECTIVE_N,
         read=(st.session_state.get("edges") or {}).get("read"),
         mask_inferred=bool(prep is not None and prep.report.get("print_mask") == "inferred"),
@@ -856,10 +831,15 @@ def main():
                   if _swd is not None and {"Oversold_Pct", "Overbought_Pct"} <= set(_swd.columns) else None)
         if _swrow is not None:
             _os, _ob = float(_swrow["Oversold_Pct"]), float(_swrow["Overbought_Pct"])
-        _cdf = st.session_state.get("convergence_df")
-        _ag = (_cdf["agree"].dropna().tail(60) if _cdf is not None and not _cdf.empty
-               and "agree" in _cdf.columns else pd.Series(dtype=float))
-        _agree = float(_ag.mean()) if len(_ag) >= 10 else None
+        # How past gaps on this target closed: the measured fact between "it is
+        # cheap" and "price will rise". It replaced an "Engine Agreement" share
+        # that a 5-session-return stand-in matches (66% vs 65%, catalogue median).
+        _dir = {"bullish": 1, "bearish": -1}.get(verdict["direction"], 0)
+        _CLAIM_WORD = {1: "cheap ", -1: "rich "}
+        _clo = (((_edges.get("read") or {}).get("closure") or {})
+                .get("long" if _dir > 0 else "short" if _dir < 0 else "all") or {})
+        _ps = _clo.get("price_share")
+        _ps = float(_ps) if _ps is not None and np.isfinite(_ps) else None
         _val = verdict["valuation"]
         _fvo_v = _val.get("fvo")
         _pct_txt = ordinal_percentile(_val.get("percentile")).replace(" percentile", " pct")
@@ -894,9 +874,14 @@ def main():
              "subtext": f"{_os:.0f}% oversold · {_ob:.0f}% overbought" if _os is not None else "no Swayam read",
              # Breadth's sign has not been shown to predict here — see the Read.
              "color_class": "neutral"},
-            {"label": "Engine Agreement", "value": f"{_agree:.0%}" if _agree is not None else "—",
-             "subtext": (f"same sign, last {len(_ag)} sessions both leaned" if _agree is not None
-                         else "too few sessions on which both lean"), "color_class": "neutral"},
+            {"label": "Price's Share of Closing", "value": f"{_ps:.0f}%" if _ps is not None else "—",
+             "subtext": (f"past {_CLAIM_WORD.get(_dir, '')}claims here · narrowed "
+                         f"{float(_clo.get('narrowed_pct') or 0.0):.0f}% of {int(_clo.get('n') or 0):,}"
+                         if _ps is not None else "no completed claims yet"),
+             "tooltip": ("After past claims on this target, the part of the gap's closing that "
+                         "price did; the rest was fair value moving to price. 100% = price did "
+                         "all of it."),
+             "color_class": "neutral"},
         ], max_cols=6)
         render_section_header(
             "The Read",

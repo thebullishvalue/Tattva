@@ -10,11 +10,18 @@ bearish), never in action words.
 
 Reading order — the house convention every analysis tab follows:
 
-  1 ANSWER    do they agree, and which way?      Agreement · consensus · the two leans
+  1 ANSWER    do they agree, and which way?      Agreement (and its stand-in) · consensus · leans
   2 ANCHOR    how has that moved?                The consensus and its two inputs
-  3 SIGNAL    what did the learner build?        The weighted composite (+ its DDM)
-  4 TRUST     has agreement been worth anything? Walk-forward edge of the composite
-  5 DETAIL    where they disagreed               Recent divergences
+  3 SHAPE     how do the leans relate?           Lean against lean
+  4 DETAIL    where they disagreed               Recent divergences
+
+What it is worth (audit, Dec 2026, 25 catalogue targets with both engines):
+the consensus's forward IC is +0.004 (median), and the engines' agreement
+(66%) is matched by a stand-in that replaces Swayam with minus the sign of
+the 5-session return (65%) — both engines read recent price. So agreement is
+shown beside that stand-in, nothing here is coloured as good or bad, and the
+divergence count no longer appears on the Overview as a "risk": claims after
+a divergence did no worse than the rest.
 
 Sign convention (core/semantics.py): every series here is a READING —
 negative = stretched down (cheap / oversold), which the call reads as bullish.
@@ -44,9 +51,11 @@ AGREE_WINDOW = 60
 TOOLTIPS = {
     "agreement": (
         "Of the recent sessions on which BOTH engines leaned — Mūla past its claim "
-        "threshold, Swayam's net breadth past ±10 points — the share on which they leaned "
-        "the same way. Two readings of one price agree more often than chance by "
-        "construction, so this is a description, not a grade."
+        "threshold, Swayam's net breadth past ±10 points on a session it observed — the "
+        "share on which they leaned the same way. Read it against the stand-in: the same "
+        "agreement with Swayam replaced by minus the sign of the 5-session return. Swayam "
+        "matches that stand-in on most sessions, so agreement mostly says how recent price "
+        "moves line up with the gap — a description, not a confirmation."
     ),
     "consensus": (
         "The average of the two engines' readings, each scaled by its own history without "
@@ -55,10 +64,6 @@ TOOLTIPS = {
         "read). Classified at this instrument's own p90 / p75."
     ),
 }
-
-
-def _lean_tone(label: str) -> str:
-    return "success" if "BULLISH" in label else "danger" if "BEARISH" in label else "neutral"
 
 
 def _window_index(ts_filtered) -> pd.Timestamp | None:
@@ -160,7 +165,7 @@ def _render_lean_scatter(cdf: pd.DataFrame) -> None:
 
 
 def _render_divergences(window: int) -> None:
-    """The divergence events the hero counts, as a table — the last few sessions' worth."""
+    """The divergence events, as a table — the last few sessions' worth. Descriptive only."""
     ev = st.session_state.get("divergence_events")
     if ev is None or not len(ev):
         render_note("No divergence events: wherever both engines read, they did not point "
@@ -219,6 +224,8 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     recent = both.tail(AGREE_WINDOW)
     agree = float(recent.mean()) if len(recent) >= 10 else float("nan")
     agree_all = float(both.mean()) if len(both) else float("nan")
+    _px = cdf["proxy_agree"].dropna() if "proxy_agree" in cdf.columns else pd.Series(dtype=float)
+    proxy_all = float(_px.mean()) if len(_px) else float("nan")
     cons_v = float(cs["Consensus"].iloc[-1]) if not cs.empty else None
     cons_lbl = str(cs["Label"].iloc[-1]) if not cs.empty else "—"
     m_fvo = float(cs["RawA"].iloc[-1]) if not cs.empty else None
@@ -235,20 +242,19 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     render_section_header("Convergence — Do the Engines Agree?", summary, icon="target")
     render_kpi_strip([
         {"label": "Agreement", "value": f"{agree:.0%}" if np.isfinite(agree) else "—",
-         "subtext": (f"full history {agree_all:.0%}" if np.isfinite(agree_all)
-                     else "too few sessions on which both lean"),
+         "subtext": ((f"full history {agree_all:.0%}"
+                      + (f" · 5-session stand-in {proxy_all:.0%}" if np.isfinite(proxy_all) else ""))
+                     if np.isfinite(agree_all) else "too few sessions on which both lean"),
          "color_class": "neutral", "tooltip": TOOLTIPS["agreement"]},
         {"label": "Consensus", "value": f"{cons_v:+.2f}" if cons_v is not None else "—",
          "subtext": cons_lbl.title() if cons_v is not None else "not enough overlap",
-         "color_class": _lean_tone(cons_lbl), "tooltip": TOOLTIPS["consensus"]},
+         "color_class": "neutral", "tooltip": TOOLTIPS["consensus"]},
         {"label": "Mūla Reads", "value": f"{m_fvo:+.2f}" if m_fvo is not None else "—",
          "subtext": valuation_state(m_fvo).title() if m_fvo is not None else "—",
-         "color_class": ("success" if m_fvo is not None and m_fvo <= -CLAIM_SIGMA else
-                         "danger" if m_fvo is not None and m_fvo >= CLAIM_SIGMA else "neutral")},
+         "color_class": "neutral"},
         {"label": "Swayam Reads", "value": f"{s_avg:+.2f}" if s_avg is not None else "—",
          "subtext": f"average signal · tier ±{_sw_tier:.2f}",
-         "color_class": ("success" if s_avg is not None and s_avg < -_sw_tier else
-                         "danger" if s_avg is not None and s_avg > _sw_tier else "neutral")},
+         "color_class": "neutral"},
     ], max_cols=4, key="conv-read")
 
     # Breadth carried forward: the Swayam tail can end before the model spine.
@@ -292,13 +298,15 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     _render_lean_scatter(cview if len(cview) else cdf)
     render_note("Agreement between the engines is described here, not graded: neither engine's "
                 "lean has a measured edge on its own (System page), and their agreement is not "
-                "an input to the verdict beyond Swayam's row in the evidence.")
+                "an input to the verdict beyond Swayam's row in the evidence, which is toned "
+                "only by whether claims with and against Swayam have differed.")
 
     # ── 4 · Where they disagreed ──────────────────────────────────────────
     render_section_header(
         "Divergences",
         "Sessions where the engines pointed opposite ways, or one read strongly while the other "
-        "did not. The Overview counts the recent ones as a standing risk.",
+        "did not. A description: claims made after a divergence have not done worse than the "
+        "rest, so the Overview does not count them as a risk.",
         icon="alert-triangle", accent="amber",
     )
     _render_divergences(DIV_LOOKBACK)

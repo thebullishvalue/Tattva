@@ -5,8 +5,8 @@ from scipy.stats import spearmanr
 
 from convergence.divergence_detector import CrossSystemDivergenceDetector
 from convergence.intelligence import call_record, series_edge
-from core.config import EXECUTION_LAG
 from convergence.normalization import compute_normalized_convergence
+from core.config import EXECUTION_LAG
 from engines.swayam.kernel import view_skill_weights
 
 RNG = np.random.default_rng(7)
@@ -113,9 +113,9 @@ def test_no_swayam_row_is_never_a_divergence():
 
 
 def test_convergence_frame_is_the_two_leans_joined():
+    from core.config import InstrumentConfig
     from pipeline.prep import PreparedPanel
     from pipeline.run import run_convergence
-    from core.config import InstrumentConfig
     idx = pd.bdate_range("2024-01-01", periods=5)
     fvo_ts = pd.DataFrame({"FVO": [-1.2, 0.1, 1.5, np.nan, -0.8]}, index=idx)
     sw = pd.DataFrame({"Oversold_Pct": [60, 50, 40, 0, 0], "Overbought_Pct": [0, 0, 0, 0, 55],
@@ -124,8 +124,29 @@ def test_convergence_frame_is_the_two_leans_joined():
     prep = PreparedPanel("T", idx, pd.Series(1.0, index=idx), pd.DataFrame(index=idx), [], InstrumentConfig())
     cdf = run_convergence(prep, fvo_ts, sw)["convergence_df"]
     assert list(cdf.index) == [idx[0], idx[2], idx[4]]              # no Swayam row / no valuation: absent
-    assert cdf["agree"].tolist() == [1.0, 0.0, 0.0]                 # cheap+oversold agree; the rest oppose
-    assert cdf["swayam_native"].tolist() == [True, True, False]
+    a = cdf["agree"].tolist()
+    assert a[:2] == [1.0, 0.0] and np.isnan(a[2])                   # cheap+oversold agree; rich+oversold oppose;
+    assert cdf["swayam_native"].tolist() == [True, True, False]     # a carried row is no second opinion
+    assert cdf["proxy_agree"].isna().all()                          # no price column: no stand-in
+
+
+def test_agreement_is_set_beside_a_five_session_return_stand_in():
+    from core.config import InstrumentConfig
+    from pipeline.prep import PreparedPanel
+    from pipeline.run import run_convergence
+    idx = pd.bdate_range("2024-01-01", periods=12)
+    px = [100, 101, 102, 103, 104, 105, 104, 103, 102, 101, 100, 99]
+    fvo_ts = pd.DataFrame({"FVO": [0.0] * 6 + [1.0, 1.0, 1.0, 1.0, 1.0, -1.0], "Price": px}, index=idx)
+    sw = pd.DataFrame({"Oversold_Pct": [0] * 12, "Overbought_Pct": [50] * 12,
+                       "Avg_Signal": [3] * 12, "_Native": [True] * 12}, index=idx)
+    cdf = run_convergence(PreparedPanel("T", idx, pd.Series(1.0, index=idx), pd.DataFrame(index=idx), [],
+                                        InstrumentConfig()), fvo_ts, sw)["convergence_df"]
+    both = cdf.dropna(subset=["agree"])
+    # Rich claims: Swayam (overbought) agrees on all five; the stand-in agrees only while
+    # the 5-session return is still positive (days 7–8), not once price has turned down.
+    # The last claim is cheap: Swayam opposes it, the falling price agrees with it.
+    assert both["agree"].tolist() == [1.0] * 5 + [0.0]
+    assert both["proxy_agree"].tolist() == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
 
 def test_no_divergence_on_a_session_mula_did_not_value():
@@ -186,6 +207,7 @@ def test_conditional_record_splits_claims_by_the_reading():
 
 def test_state_history_counts_the_current_run():
     import pandas as pd
+
     from convergence.intelligence import state_history
     f = pd.Series([0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0])
     h = state_history(f)

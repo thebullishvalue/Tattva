@@ -22,7 +22,16 @@ RECORD_PATH = Path(__file__).resolve().parent.parent / "data" / "priors" / "call
 #: A side of a class is licensed when its pooled record is at least this many
 #: standard errors above zero AND its hit rate beats the majority-direction
 #: base on the same sessions.
-LICENCE_T = 1.0
+#:
+#: Two, not one. A BUY / SELL is the system's strongest output, and the record
+#: is tested on ten sides at once (five classes × long / short): at t ≥ 1 the
+#: chance that some side clears the bar on pure noise is 1 − 0.84¹⁰ ≈ 82%, so
+#: a licence would have been issued by chance on most regenerations. At t ≥ 2
+#: it is ≈ 21% — still not nothing, which is why the bar is never lowered to
+#: let a side through. It is also the bar every measured reading in the Read
+#: has to clear (``convergence.intelligence.EVIDENCE_T``): one standard of
+#: evidence across the system, not a laxer one for the strongest claim.
+LICENCE_T = 2.0
 
 
 @lru_cache(maxsize=4)

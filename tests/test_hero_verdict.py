@@ -16,7 +16,7 @@ SKILL = dict(edge=4.0, n=60, hit=58.0, base=54.0)
 def _v(**kw):
     args = dict(mula=MULA, swayam_breadth={"oversold_pct": 60, "overbought_pct": 10},
                 call=CALL, class_record=RECORD, precedent=PREC,
-                precedent_skill=SKILL, n_divergences=0, horizon_days=10, div_window=20)
+                precedent_skill=SKILL, horizon_days=10)
     args.update(kw)
     return build_hero_verdict(**args)
 
@@ -49,6 +49,20 @@ def test_the_licence_needs_both_the_t_and_the_hit_rate():
     assert _v(class_record=lucky)["signal"] == "CHEAP"
     thin = dict(RECORD, long=dict(GOOD, t=0.6))                      # hit fine, t too small
     assert _v(class_record=thin)["signal"] == "CHEAP"
+    # One standard error is not evidence on ten sides tested at once (≈82% that
+    # some side clears it by chance): the bar is two, as for every measured reading.
+    one_se = dict(RECORD, long=dict(GOOD, t=1.5))
+    assert _v(class_record=one_se)["signal"] == "CHEAP"
+    assert _v(class_record=dict(RECORD, long=dict(GOOD, t=2.0)))["signal"] == "BUY"
+
+
+def test_an_edge_is_graded_against_its_own_noise():
+    from ui.components import edge_tier
+    assert edge_tier(0.07, 0.06)[0] == "noise"                       # was "MODEST EDGE"
+    assert edge_tier(0.13, 0.06)[0] == "measured"
+    assert edge_tier(-0.17, 0.06)[0] == "negative"
+    assert edge_tier(0.30, None)[0] == "unproven"                    # a size without its noise
+    assert edge_tier(None, 0.06)[0] == "uncalibrated"
 
 
 def test_no_record_means_no_call():
@@ -89,9 +103,9 @@ def test_precedent_counts_only_when_the_matcher_has_skill():
     assert {g["name"]: g for g in _v(precedent_skill=None)["evidence"]}["precedent"]["label"] == "matcher unproven"
 
 
-def test_withheld_session_and_divergences_are_flagged():
-    v = _v(mula=dict(MULA, asof_row_withheld=True, withheld_reason="market closed"), n_divergences=2)
-    assert "market closed" in v["caveat"] and "2 Mūla/Swayam" in v["risk"]
+def test_withheld_session_is_flagged_and_divergence_counts_are_not_a_risk():
+    v = _v(mula=dict(MULA, asof_row_withheld=True, withheld_reason="market closed"))
+    assert "market closed" in v["caveat"] and "risk" not in v
 
 
 # ── What followed the read: tones come from measured records, not from values ──
@@ -123,6 +137,15 @@ def test_a_reading_that_has_hurt_shows_as_against_even_when_it_agrees():
     assert rows["cross_section"]["tone"] == "neutral"          # |t| < 2: not measured either way
     assert rows["reversion"]["tone"] == "supports"             # P ≥ 0.8 and that bucket has paid
     assert "price did 8%" in rows["reversion"]["detail"]
+
+
+def test_a_bucket_that_only_restates_the_call_record_has_no_tone():
+    # Claims lose in both buckets alike (each t ≈ −2.5): the reading changes
+    # nothing, so it must not show as hurting — the Record row carries that.
+    same = dict(READ, cross_section=_split(-2.6, -2.4))
+    rows = {g["name"]: g for g in _v(read=same, mula=dict(MULA, xs_consistency=0.9))["evidence"]}
+    assert rows["cross_section"]["label"] == "blocks agree"
+    assert rows["cross_section"]["tone"] == "neutral"
 
 
 def test_the_read_says_what_followed_and_how_long_it_has_held():

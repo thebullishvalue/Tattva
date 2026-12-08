@@ -36,7 +36,7 @@ import streamlit as st
 from analytics.adaptive import tier_now
 from ui.theme import (chart_layout, style_axes,
                       chart_color, chart_rgba, grid_rgba)
-from ui.components import (render_kpi_strip, render_section_header, render_empty_state,
+from ui.components import (EDGE_TONE, edge_tier, render_kpi_strip, render_section_header, render_empty_state,
                            render_chart_panel, render_table_panel, render_edge_panel,
                            window_cutoff)
 from core.config import (
@@ -299,10 +299,9 @@ def render_swayam_tab(selected_tf: str | None = None, edge: dict | None = None,
          "subtext": f"independent evidence in {n_views} views", "color_class": "info",
          "tooltip": TOOLTIPS["n_eff"]},
         {"label": "Walk-Forward IC", "value": f"{ic:+.3f}" if ic is not None else "—",
-         "subtext": f"net breadth, non-overlapping {horizon}d" if ic is not None else "not yet graded",
-         "color_class": ("success" if ic is not None and ic >= 0.05 else
-                         "warning" if ic is not None and ic > 0 else
-                         "danger" if ic is not None else "neutral")},
+         "subtext": (f"net breadth, non-overlapping {horizon}d · {edge_tier(ic, (edge or {}).get('se'))[1].lower()}"
+                     if ic is not None else "not yet graded"),
+         "color_class": EDGE_TONE.get(edge_tier(ic, (edge or {}).get("se"))[0], "neutral")},
     ], max_cols=6, key="swayam-read")
 
     render_section_header(
@@ -332,7 +331,8 @@ def render_swayam_tab(selected_tf: str | None = None, edge: dict | None = None,
     render_section_header(
         "Regime",
         "Views-average probability of each view's HMM state. Sustained P > 0.5 = a confident "
-        "regime; frequent crossings = none.",
+        "regime; frequent crossings = none. It describes the recent trend (it moves with the "
+        "trailing month's return) and has no forward record of its own.",
         icon="eye", accent="cyan",
     )
     _render_regime_chart(df_n, dates)

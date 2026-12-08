@@ -954,17 +954,34 @@ def edge_periods(edge: dict | None) -> tuple[int, int]:
     return int(e.get("positive_blocks", 0) or 0), scored
 
 
-def edge_tier(ic: float | None) -> tuple[str, str]:
-    """``(tier, chip)`` for a walk-forward IC — the one scale every page uses."""
+def edge_tier(ic: float | None, se: float | None = None) -> tuple[str, str]:
+    """``(tier, chip)`` for a walk-forward IC — the one scale every page uses.
+
+    Graded against its own standard error, never by size alone: with 100–300
+    non-overlapping calls the 1-SE band is ±0.06–0.10, so an IC of +0.07 is
+    noise that a fixed "≥ 0.05 = modest edge" cut-off used to paint green.
+    ``measured`` / ``negative`` need ``EVIDENCE_T`` standard errors either side
+    of zero — the same bar every measured reading in the Read has to clear.
+    Without an SE the read is ``unproven`` whatever its size.
+    """
     if ic is None or not np.isfinite(ic):
         return "uncalibrated", "NO READ"
-    if ic >= 0.10:
-        return "solid", "SOLID EDGE"
-    if ic >= 0.05:
-        return "modest", "MODEST EDGE"
-    if ic > 0:
-        return "marginal", "MARGINAL"
-    return "no_edge", "NO EDGE"
+    try:
+        se = float(se)
+    except (TypeError, ValueError):
+        se = float("nan")
+    if not np.isfinite(se) or se <= 0:
+        return "unproven", "NOT GRADED AGAINST NOISE"
+    t = ic / se
+    if t >= _EVIDENCE_T:
+        return "measured", "MEASURED EDGE"
+    if t <= -_EVIDENCE_T:
+        return "negative", "MEASURED NEGATIVE"
+    return "noise", "WITHIN NOISE"
+
+
+#: Tone of an edge tier wherever an IC is shown.
+EDGE_TONE = {"measured": "success", "negative": "danger"}
 
 
 def _f(d: dict | None, key: str, default=None):
@@ -1009,9 +1026,7 @@ def build_hero_verdict(
     class_record: dict | None,
     precedent: dict | None,
     precedent_skill: dict | None = None,
-    n_divergences: int = 0,
     horizon_days: int = 10,
-    div_window: int | None = None,
     min_precedent_n: int = 8,
     read: dict | None = None,
     mask_inferred: bool = False,
@@ -1026,11 +1041,11 @@ def build_hero_verdict(
     ``read`` what followed past reads on this target
     (``convergence.intelligence.read_record``). A reading's tone comes from
     that measured record, never from its own value: it shows as helping or
-    hurting only when claims made with it differ by ``EVIDENCE_T`` standard
-    errors.
+    hurting only when claims made with it and against it differ by
+    ``EVIDENCE_T`` standard errors (``t_diff``).
 
     Returns ``{signal, signal_class, direction, valuation, licensed, record,
-    action, headline, followed, context, limit, evidence, risk, caveat, trust,
+    action, headline, followed, context, limit, evidence, caveat, trust,
     horizon_days}``.
     ``signal`` is BUY / SELL only when the called side of the class record is
     licensed (``core.trust.is_licensed``); otherwise it is the state word.
@@ -1077,10 +1092,14 @@ def build_hero_verdict(
         td = _f(c, "t_diff")
         if td is not None:
             sentence += f" Difference t {td:+.2f}."
-        cur = w if bucket == "with" else a if bucket == "against" else None
-        t_cur = _f(cur, "t") if cur else None
-        if t_cur is None or not dir_:
+        # The tone answers "does this reading CHANGE how the claim goes?" — the
+        # difference between claims made with and against it — never the
+        # bucket's own t. A bucket's t mostly restates the call's overall record
+        # (Bitcoin's "blocks agree" bucket was t −2.9 because Bitcoin's claims
+        # lose either way, t_diff −0.2), which the Record row already reports.
+        if td is None or not dir_ or bucket not in ("with", "against"):
             return 0.5, "neutral", sentence
+        t_cur = td if bucket == "with" else -td
         tone = ("supports" if t_cur >= _EVIDENCE_T else
                 "against" if t_cur <= -_EVIDENCE_T else "neutral")
         return _gate(t_cur, -_EVIDENCE_T, _EVIDENCE_T), tone, sentence
@@ -1273,11 +1292,11 @@ def build_hero_verdict(
                         f"of sessions" + (f" — it leans {lean}" if lean else ""))
         context = "; ".join(bits) + "."
 
-    risk = None
-    if n_divergences > 0:
-        risk = (f"{n_divergences} Mūla/Swayam divergence event"
-                f"{'s' if n_divergences != 1 else ''}"
-                + (f" in the last {div_window} sessions." if div_window else "."))
+    # No "risk" line. It counted Mūla/Swayam divergence events in the recent
+    # window, ungraded; on real data an event touched ~70% of claims and claims
+    # after one did no worse than the rest (−15 ± 16 vs −57 ± 29 bps, audit Dec
+    # 2026). Whether Swayam's lean changes the outcome is measured, and shown,
+    # in the convergence row.
     caveat = None
     if (mula or {}).get("asof_row_withheld"):
         reason = str((mula or {}).get("withheld_reason") or "withheld")
@@ -1311,7 +1330,6 @@ def build_hero_verdict(
         "context": context,
         "limit": limit,
         "evidence": rows,
-        "risk": risk,
         "caveat": caveat,
         "trust": trust,
         "action": {"level": level, "label": label, "prose": prose},
@@ -1349,7 +1367,7 @@ def render_hero_card(verdict: dict) -> None:
     )
     flags = "".join(
         f'<div class="hero-risk">{html_mod.escape(t)}</div>'
-        for t in (verdict.get("caveat"), verdict.get("risk")) if t
+        for t in (verdict.get("caveat"),) if t
     )
     extra = "".join(
         f'<div class="hero-limit">{html_mod.escape(t)}</div>'
@@ -1425,15 +1443,14 @@ def render_edge_panel(edge: dict | None, key: str, *, what: str, show_chart: boo
             eyebrow="Edge",
         )
         return
-    tier, chip = edge_tier(ic)
     se = edge.get("se")
+    tier, chip = edge_tier(ic, se)
     # Only scored periods are drawn: an unscored one has no IC, and drawing it
     # as an empty bar in the negative colour read as a bad period.
     blocks = [b for b in (edge.get("blocks") or [])
               if b.get("ic") is not None and np.isfinite(b.get("ic"))]
     pos, n_scored = edge_periods(edge)
-    tone = {"solid": "success", "modest": "success", "marginal": "warning",
-            "no_edge": "danger"}.get(tier, "neutral")
+    tone = EDGE_TONE.get(tier, "neutral")
     render_kpi_strip([
         {"label": "Walk-Forward IC", "value": f"{ic:+.3f}",
          "subtext": f"{chip} · ± {se:.3f} (1 SE)" if se is not None and np.isfinite(se) else chip,
@@ -1443,8 +1460,8 @@ def render_edge_panel(edge: dict | None, key: str, *, what: str, show_chart: boo
                      "says how much of the number is sampling noise.")},
         {"label": "Positive Periods", "value": f"{pos}/{n_scored}" if n_scored else "—",
          "subtext": "Durability across regimes — one good period is not an edge.",
-         "color_class": ("success" if n_scored and pos > n_scored * 0.6
-                         else "warning" if n_scored and pos >= n_scored * 0.5 else "danger")},
+         # A handful of periods is a description, not a test: no colour of its own.
+         "color_class": "neutral"},
         {"label": "Calls Scored", "value": f"{int(edge.get('n', 0) or 0)}",
          "subtext": f"one per {edge.get('horizon', '?')} sessions, none overlapping",
          "color_class": "neutral"},

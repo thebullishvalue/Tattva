@@ -48,13 +48,72 @@ the weighted share oversold minus overbought.
 * **The grading horizon (10 sessions).** The only horizon with any content is
   ≥ 63 sessions, and that content is long-term reversal (M3). Moving the call
   there would relabel a reversal effect as valuation.
-* **The licence rule.** It already refuses to call a side whose pooled record is
-  not at least one standard error above holding; the record is regenerated on
-  the 3.3.0 engine (`data/priors/call_record.json`).
+* **The licence rule** — in 3.3.0. It is raised to two standard errors in
+  3.4.0 (C5 below); the record itself is regenerated on the 3.3.0 engine
+  (`data/priors/call_record.json`) and is unchanged by 3.4.0.
+
+## Second pass (3.4.0): the information flow, end to end
+
+The first pass asked whether each engine works. The second asks whether the
+system, taken as one flow — Mūla → Swayam → convergence → grades → the Read
+and every page — says only what the data supports. Re-run on the 3.3.0
+engine, all 28 catalogue targets (25 with both engines). The purpose the flow
+serves: say where an instrument sits against the macro cross-section, and
+whether acting on that has ever paid.
+
+### What every displayed reading is worth
+
+Forward 10-session rank IC (offset-averaged, non-overlapping), median across
+targets, and its correlation with what it may be restating:
+
+| Reading | Where shown | IC (median) | Restates |
+|---|---|---|---|
+| FVO (the gap) | everywhere | +0.000 | 21-session return r 0.52 |
+| Window z (21/63/252) | Mūla · Window Agreement | −0.003 … −0.010 | FVO r 0.81 / 0.91 / 0.98 |
+| Window agreement (DDM) | Mūla | −0.011 | FVO r 0.64 |
+| Gap percentile | Mūla, Overview | −0.001 | FVO r 0.91 |
+| P(price-side reversion) | Read, Mūla, Universe | +0.015 | — |
+| ECM drift | Mūla | +0.021 | — |
+| Cross-section consistency | Read, Mūla, Universe | +0.000 | — |
+| Swayam net breadth | Read, Swayam, Overview | +0.004 | 5-session return r −0.73 |
+| Swayam average signal / MSF / MMR | Swayam, Convergence | −0.003 / −0.015 / +0.028 | 5-session return r 0.77 / 0.80 / 0.56 |
+| Swayam HMM bull probability | Swayam · Regime | −0.001 | 21-session return r 0.39 |
+| Swayam buy−sell signals, bull−bear divergences | Swayam | −0.001 / −0.000 | 5-session return r −0.64 / −0.47 |
+| Consensus (50/50) | Convergence, Data | +0.004 | — |
+| Stress | Precedent | +0.068 (82% positive) | one market-wide series: not 28 independent reads; not used for a call |
+
+Nothing displayed carries 10-session direction. That is consistent with the
+licence (no side licensed), and it sets the rule for the display: a reading
+may be shown, but no colour, word or "risk" may imply a forward effect unless
+a measured split earns it.
+
+### Findings and resolutions
+
+| # | Finding | Measured | Resolution |
+|---|---|---|---|
+| C1 | **Engine agreement is the trailing return.** Both engines read recent price: Swayam's lean equals −sign(5-session return) on 87% of sessions. | Agreement 66% (median of 25) vs 65% for a stand-in that replaces Swayam with −sign(5-session return) | Agreement is counted on observed Swayam rows only and shown beside the stand-in (`proxy_agree`, Convergence page). The Overview's "Engine Agreement" KPI is replaced by the measured **Price's Share of Closing**. |
+| C2 | **Divergence events were an ungraded "risk".** The Read printed "N Mūla/Swayam divergence events" as a standing risk. | 8,871 events on 25 targets; one fell in the recent window of 70% of claims; claims after one: −15 ± 16 bps vs −57 ± 29 without | The risk line is gone. Events stay on the Convergence page, described, not counted against the call. |
+| C3 | **The consensus has no content.** | IC +0.004 (consensus), +0.007 (its Mūla half), −0.020 (its Swayam half) | Shown, uncoloured; the page says what it is worth. |
+| C4 | **Three Read rows echoed the call record.** A row's tone came from its own bucket's t, which mostly restates whether this target's claims lose overall (Bitcoin "blocks agree" t −2.86 while the split t_diff was −0.16). | 5 of ~170 bucket t's crossed ±2, all on targets whose call itself loses; no t_diff crossed ±2 | Tone comes from `t_diff` — whether claims with and against the reading differ — signed by the current bucket. |
+| C5 | **A licence at one standard error is a coin toss across ten sides.** Five classes × long/short are tested at once. | P(some side ≥ 1 SE by chance) ≈ 82%; at 2 SE ≈ 21% | `LICENCE_T` 1.0 → 2.0, the same bar as every measured reading (`EVIDENCE_T`). No side is near either bar today (max t 0.51). |
+| C6 | **Edge chips ignored their noise.** "MODEST EDGE" at IC ≥ 0.05 and "SOLID" at ≥ 0.10, with SE 0.06–0.09. | — | `edge_tier(ic, se)`: MEASURED EDGE / MEASURED NEGATIVE at ±2 SE, else WITHIN NOISE; colour only when measured. Positive-period counts are no longer coloured. |
+| C7 | **Two Mūla quality cards pass by construction.** | ADF p ≤ 0.0002 on all 28; "R² vs Trailing Mean" 0.64–0.93 on all 28 (a one-step forecast that tracks price beats a 252-day mean) | Removed from the Mūla page and the System page (ADF / KPSS). In their place, **how the gap has closed**: narrowed on 60% of claims (median), but price did −4% of the closing (median; range −52% to +35%; above 50% on no target) — fair value moves to price. |
+| C8 | **Sign colours without a record.** Window-agreement verdict cards, the ECM κ̂ and valuation-led-weight cards, the Convergence KPIs, the Universe cheap/rich counts and the Precedent median returns were green/red by the sign or size of a reading. | (IC table above) | Uncoloured. Only a licensed call (Overview) and a measured edge or split carry colour. |
+| C9 | Stale or wrong text. | — | System and Convergence docstrings named sections that no longer exist; the System page graded "the valuation call (oscillator lean)" — it grades the linear lean; the Universe said "half a typical gap" for half a session's spread; Swayam's regime chart now says it describes the recent trend. |
+
+### What the flow now says, on one target
+
+Gold, 8 Dec 2026: CHEAP · NO GRADED CALL. After 601 past cheap claims the gap
+narrowed 57% of the time and price did −4% of the closing; the commodity buy
+side is t −0.14 against a bar of 2. Every row of the Read is neutral, because
+no reading has changed how Gold's claims went. The page that used to say
+"Engine Agreement 59%" now shows that a 5-session-return stand-in agrees 63%.
 
 ## Scripts
 
 `harness2.py` (all targets, views, OHLCV), `mula_probe.py`, `mula_pred.py`,
 `mula_horizon.py`, `mula_slow.py`, `mula_partial.py`, `structural.py`,
-`trend_ab.py`, `swayam_probe.py`, `swayam_after.py` — run against a pickled
+`trend_ab.py`, `swayam_probe.py`, `swayam_after.py`; second pass: `conv.py`
+(convergence, divergences, agreement vs stand-in), `sec.py` (every displayed
+reading's IC and what it restates) — run against a pickled
 panel; kept with the session's audit outputs, not in the repository.

@@ -3,21 +3,20 @@ Tattva — System tab: does the machinery behind the call actually hold up?
 
 Everything here answers a question the engine pages assume the answer to. Each
 engine page grades its own lean; this page puts the grades side by side, shows
-what the convergence learner concluded from them, the statistics of the gap
-Mūla's call rests on, and whether the data layer feeding all of it is healthy.
+the call's record as issued (the record that licenses a BUY / SELL), how the
+valuation gap has actually closed, and whether the data layer is healthy.
 
 Reading order — the house convention every analysis tab follows:
 
   1 ANSWER    does any of it work?               Walk-forward edge, every engine
-  2 TRUST     what did the learner conclude?     Learned vs prior dimension weights
-  3 STATE     is the gap a valid spread?         Gap statistics (OU · ADF · KPSS)
+  2 TRUST     may a call be issued?              The call's record, target and class
+  3 STATE     how does the gap close?            Closure split: price vs fair value
   4 DETAIL    is the data sound?                 Data layer health
 
-(Driver importance moved to the Mūla page, beside the valuation it explains;
-the regime chart that duplicated Swayam's went; and the "Signal Performance"
-table — a BUY/SELL event study of Mūla's window stretch, titled "walk-forward
-hit rates" though it was neither the hero's call nor walk-forward — went with
-the rival signal it graded.)
+Every edge is graded against its own standard error (``ui.components.edge_tier``);
+a size without its noise band is not shown as an edge. The ADF / KPSS
+"is the gap stationary?" cards went: the gap is stationary by construction
+on a fair value that tracks price, so they were green on every target.
 """
 
 from __future__ import annotations
@@ -29,34 +28,17 @@ import streamlit as st
 
 from ui.theme import (chart_layout, style_axes,
                       chart_color, grid_rgba)
-from ui.components import (render_metric_card, render_section_header, render_chip,
+from ui.components import (render_metric_card, render_section_header,
                            render_empty_state, render_chart_panel, render_table_panel,
                            render_note, edge_tier, edge_periods)
 from core.config import UI_CHART_HEIGHT_MEDIUM
 from data.cache import all_caches
 from data.circuit_breaker import all_circuits, CircuitState
 
-# ── Tooltip definitions ────────────────────────────────────────────────────
-TOOLTIPS = {
-    "ou_half_life": (
-        "Full-history Ornstein-Uhlenbeck fit on the mispricing gap: days for a shock to the "
-        "gap to halve. It measures the gap's persistence however it closes — mostly through "
-        "fair value moving, on most instruments — not how fast price converges."
-    ),
-    "adf_pvalue": (
-        "Tests whether the gap has a unit root (drifts away from fair value for good). "
-        "p < 0.05 rejects the unit root."
-    ),
-    "kpss_pvalue": (
-        "Corroborating test with the opposite null: is the gap stationary? p > 0.05 fails "
-        "to reject stationarity — a second, independent confirmation."
-    ),
-}
-
 #: The engines graded on the System page, in reading order: key in the
 #: ``edges`` session dict → (display name, what is graded).
 _EDGE_ROWS = (
-    ("mula", "Mūla", "the valuation call (oscillator lean)"),
+    ("mula", "Mūla", "the valuation lean (−oscillator ÷ 2, capped at ±1)"),
     ("swayam", "Swayam", "net breadth (oversold − overbought)"),
 )
 
@@ -67,7 +49,7 @@ def _render_edges(edges: dict, horizon: int) -> None:
     for key, name, what in _EDGE_ROWS:
         e = (edges or {}).get(key) or {}
         ic = e.get("ic")
-        tier, chip = edge_tier(ic)
+        tier, chip = edge_tier(ic, e.get("se"))
         pos, nb = edge_periods(e)
         rows.append({
             "Engine": name, "Graded": what,
@@ -101,9 +83,8 @@ def _render_edges(edges: dict, horizon: int) -> None:
         fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM), barmode="group")
         style_axes(fig, y_title="IC per period")
         render_chart_panel(fig, "system-edge-blocks", units="IC per period, by engine", windowed=False)
-    render_note("A durable edge is positive in most periods, not large in one. With ~100–150 "
-                "non-overlapping calls the 1-SE band is roughly ±0.08–0.10 — read the IC "
-                "against it.")
+    render_note("Read is the IC against its own standard error: a measured edge needs two of "
+                "them. A durable edge is also positive in most periods, not large in one.")
 
 
 def _render_call_record(edges: dict, target: str, horizon: int) -> None:
@@ -136,9 +117,57 @@ def _render_call_record(edges: dict, target: str, horizon: int) -> None:
     render_table_panel(pd.DataFrame(rows), "system-call-record", windowed=False, label_col="Scope",
                        units="as issued, in excess of always holding the direction", max_height=220,
                        col_precision={"Hit %": 1, "Any-day %": 1, "Excess bps": 0, "t": 2, "Claims": 0})
-    render_note("A side is licensed when its pooled excess is at least one standard error above "
+    render_note("A side is licensed when its pooled excess is at least two standard errors above "
                 "zero and its hit rate beats the any-day base (core/trust.py). The class record "
                 "is regenerated by studies/pooled_record.py.")
+
+
+def _render_gap(edges: dict, signal: dict, horizon: int) -> None:
+    """How Mūla's gap has actually closed on this target — measured, not tested for.
+
+    This section used to ask "is the gap a valid mean-reverting spread?" with
+    ADF / KPSS and colour the answer green. On a fair value that is a one-step
+    forecast tracking price, the gap is stationary by construction: ADF
+    rejected a unit root on every catalogue target (audit, Dec 2026), so the
+    green card carried no information about whether the valuation means
+    anything. What does carry it is how the gap closed: how often it narrowed
+    over the horizon, and how much of that was PRICE moving rather than fair
+    value catching up — the part a trade could earn.
+    """
+    render_section_header(
+        "How the Gap Has Closed",
+        f"Every past claim on this target, followed {horizon} sessions: did the gap narrow, and "
+        f"did price or fair value do the closing? A gap that closes by fair value moving is a "
+        f"valuation catching up, not a price forecast.",
+        icon="crosshair", accent="violet",
+    )
+    clo = ((edges.get("read") or {}).get("closure") or {})
+    rows = []
+    for key, name in (("long", "Cheap claims"), ("short", "Rich claims"), ("all", "All claims")):
+        c = clo.get(key) or {}
+        if not int(c.get("n", 0) or 0):
+            continue
+        rows.append({"Claims": name, "Sessions": int(c["n"]),
+                     "Narrowed %": c.get("narrowed_pct"), "Gap closed %": c.get("closure_pct"),
+                     "Price share %": c.get("price_share")})
+    if rows:
+        render_table_panel(pd.DataFrame(rows), "system-gap-closure", windowed=False, label_col="Claims",
+                           units=f"over the next {horizon} sessions", max_height=200,
+                           col_precision={"Narrowed %": 0, "Gap closed %": 0, "Price share %": 0,
+                                          "Sessions": 0})
+    else:
+        render_note("No claim on this target has completed its holding window yet.")
+    hl = signal.get("ou_half_life")
+    hist = (edges.get("read") or {}).get("history") or {}
+    bits = []
+    if hl is not None and np.isfinite(hl):
+        bits.append(f"The gap's own half-life is {float(hl):.0f} sessions (full-history OU fit) — its "
+                    f"persistence however it closes.")
+    if hist.get("typical") is not None and np.isfinite(hist.get("typical")):
+        bits.append(f"A run of one valuation word typically lasts {float(hist['typical']):.0f} sessions.")
+    bits.append("Price share: 100% = price did all the closing; 0% = fair value did; below 0 = "
+                "price moved further away while fair value closed the gap.")
+    render_note(" ".join(bits))
 
 
 def render_diagnostics_tab(engine, signal, horizon: int = 10):
@@ -153,41 +182,7 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
     _render_call_record(st.session_state.get("edges") or {},
                         st.session_state.get("active_target", ""), horizon)
 
-    render_section_header(
-        "Gap Statistics",
-        "Is Mūla's mispricing gap a valid mean-reverting spread at all? Necessary for the "
-        "valuation to mean anything; the price-side reversion read on the Mūla page is what "
-        "makes it a trade.",
-        icon="crosshair", accent="violet",
-    )
-    adf = float(signal.get("adf_pvalue", np.nan) if signal.get("adf_pvalue") is not None else np.nan)
-    kpss = float(signal.get("kpss_pvalue", np.nan) if signal.get("kpss_pvalue") is not None else np.nan)
-    stationary = bool(np.isfinite(adf) and np.isfinite(kpss) and adf < 0.05 and kpss > 0.05)
-    c1, c2, c3 = st.columns(3, gap="small")
-    with c1:
-        hl = signal.get("ou_half_life")
-        render_metric_card("OU Half-Life (full history)",
-                           f"{float(hl):.0f}d" if hl is not None and np.isfinite(hl) else "—",
-                           "Persistence of the gap itself", "info", tooltip=TOOLTIPS["ou_half_life"])
-    with c2:
-        render_metric_card("ADF p-value", f"{adf:.3f}" if np.isfinite(adf) else "—",
-                           "Rejects a unit root if p < 0.05",
-                           "success" if np.isfinite(adf) and adf < 0.05 else "danger",
-                           tooltip=TOOLTIPS["adf_pvalue"])
-    with c3:
-        render_metric_card("KPSS p-value", f"{kpss:.3f}" if np.isfinite(kpss) else "—",
-                           "Consistent with stationarity if p > 0.05",
-                           "success" if np.isfinite(kpss) and kpss > 0.05 else "danger",
-                           tooltip=TOOLTIPS["kpss_pvalue"])
-    # Tones by EQUALITY. The chip used to test `"Stationary" in label`, which is
-    # also true of "Non-Stationary", so it was green whatever the tests said.
-    st.markdown(
-        f'<div class="chip-row">'
-        f'<span class="cr-item">Stationarity'
-        f'{render_chip("Stationary" if stationary else "Non-stationary", "success" if stationary else "warning", as_html=True)}</span>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
+    _render_gap(st.session_state.get("edges") or {}, signal, horizon)
 
     # ═══════════════════════════════════════════════════════════════════════
     # 4. DATA LAYER HEALTH — cache hit rate + circuit breaker state per source

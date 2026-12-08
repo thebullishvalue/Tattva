@@ -235,8 +235,8 @@ def render_precedent_tab(
                     value=f"{s['median']:+.1f}%",
                     subtext=(f"{s['positive_pct']:.0f}% rose · ≈{n_eff:.0f} effective of {n_raw}"
                              if usable else f"insufficient precedent · ≈{n_eff:.0f} effective"),
-                    color_class=("neutral" if not usable else
-                                 "success" if s["median"] > 0 else "danger"),
+                    # A base rate, not a forecast: its sign is not graded here.
+                    color_class="neutral",
                 )
     for _n in dict.fromkeys(_notes):
         render_note(_n)

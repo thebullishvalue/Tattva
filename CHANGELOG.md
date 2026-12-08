@@ -9,6 +9,45 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.4.0] — 2026-12-08 — *One flow, one standard of evidence*
+A second pass over the whole information flow — Mūla, Swayam, convergence, the grades, the
+Read and every page — on all 28 catalogue targets (`docs/ENGINE_AUDIT_2026_12.md`, second
+pass). No displayed reading carries 10-session direction; the system now says so in every
+place it used to imply otherwise, and holds every claim to the same two-standard-error bar.
+### Fixed
+- **The Read's rows are toned by whether a reading changes the outcome.** Reversion,
+  cross-section and Swayam rows took their colour from their own bucket's t, which restates
+  the target's overall call record (Bitcoin's "blocks agree" read as hurting at t −2.86 when
+  claims with and against agreement differed by t −0.16). Tone now comes from `t_diff`.
+- **Agreement counts only sessions Swayam observed.** A carried-forward row is not a second
+  opinion.
+### Changed
+- **A licence needs two standard errors, not one** (`core.trust.LICENCE_T` 1.0 → 2.0). Ten
+  sides are tested at once; at one SE some side clears the bar by chance ≈ 82% of the time.
+- **Edges are graded against their own noise.** `edge_tier(ic, se)` reads MEASURED EDGE /
+  MEASURED NEGATIVE beyond ±2 SE and WITHIN NOISE otherwise, on every page; colour only when
+  measured.
+- **Overview: "Engine Agreement" → "Price's Share of Closing".** Agreement (66%) is matched by a
+  5-session-return stand-in (65%); how much of past gaps' closing price did is the measured
+  fact between "cheap" and "will rise".
+- **Convergence page** shows agreement beside the stand-in (`proxy_agree` in the convergence
+  frame), with every KPI uncoloured and the page's measured worth stated.
+- **Mūla page Model Quality** measures instead of testing what holds by construction:
+  "R² vs Trailing Mean" (0.64–0.93 everywhere) and "Gap Stationarity" (ADF p ≈ 0 everywhere)
+  are replaced by the gap's half-life with its typical run, and "Price's Share of Closing"
+  joins the error-correction section.
+- **System page** replaces the ADF / KPSS "is the gap valid?" section with "How the Gap Has
+  Closed" (narrowed %, gap closed %, price share, by side).
+- **Uncoloured where nothing is measured:** window-agreement verdicts, κ̂ and valuation-led
+  weight, Universe cheap/rich counts, Precedent median returns, positive-period counts.
+### Removed
+- **The divergence "risk" line in the Read.** Divergence events touched 70% of claims, and
+  claims after one did no worse (−15 ± 16 vs −57 ± 29 bps). Events remain on the Convergence
+  page as description.
+### Docs
+- Audit second pass: what every displayed reading is worth (IC and what it restates), C1–C9.
+  System and Convergence page docstrings no longer name sections that are gone.
+
 ## [3.3.0] — 2026-12-08 — *The engines, walked on real data*
 Both engines were run on all 28 catalogue targets and audited session by session
 (`docs/ENGINE_AUDIT_2026_12.md`). Neither carries short-horizon information: Mūla's gap has

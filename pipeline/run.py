@@ -132,7 +132,7 @@ def _log_mula(engine: MulaEngine, prep: PreparedPanel) -> dict:
     console.item("Fair Value", f"{_fmt(sig.get('fair_value'), ',.2f')} vs price {_fmt(sig.get('actual'), ',.2f')}")
     if sig.get("asof_row_withheld"):
         console.warning(f"Latest session not valued ({sig.get('withheld_reason')}) — reading is the last valued session")
-    console.item("R² vs Trailing Mean", f"{_fmt(stats.get('r2_vs_anchor'), '+.3f')} (edge over a 252d anchor)")
+    console.item("R² vs Trailing Mean", f"{_fmt(stats.get('r2_vs_anchor'), '+.3f')} (high by construction: fair value tracks price)")
     console.item("Model Spread", f"{_fmt((sig.get('model_spread') or 0) * 10000, '.1f')} bps (SD of the fair-value level)")
     console.item("Cross-Section", f"{_fmt(sig.get('xs_consistency'), '.2f')} (leave-one-block-out sign agreement)")
     console.item("Price-side reversion", f"P={_fmt(sig.get('mr_prob'), '.2f')} · κ̂ {_fmt(sig.get('mula_kappa'), '+.4f')}/d · "
@@ -223,8 +223,10 @@ def run_convergence(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.
 
     ``convergence_df`` has one row per session on which Mūla published and
     Swayam has a row: both leans (bullish-positive), whether Swayam's row was
-    observed or carried forward, and ``agree`` — 1 when both lean the same way,
-    0 when they oppose, NaN when either makes no claim. Divergence events and
+    observed or carried forward, ``agree`` — 1 when both lean the same way,
+    0 when they oppose, NaN when either makes no claim or Swayam's row is
+    carried — and ``proxy_agree``, the same with Swayam replaced by minus the
+    sign of the 5-session return, which agreement must be read against. Divergence events and
     the normalised consensus are built from the same join.
     """
     empty = {"convergence_df": pd.DataFrame(), "events": CrossSystemDivergenceDetector().get_events(),
@@ -244,7 +246,25 @@ def run_convergence(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.
     j["swayam_native"] = j["_Native"].astype(bool) if "_Native" in j.columns else True
     m_dir = j["fvo"].map(claim_direction)
     s_dir = np.sign(j["swayam_lean"].where(j["swayam_lean"].abs() >= SWAYAM_LEAN_DEAD, 0.0))
+    # Agreement is counted only on sessions Swayam actually observed: a row
+    # carried forward is its last reading, not a second opinion on this one.
+    s_dir = s_dir.where(j["swayam_native"], 0.0)
     j["agree"] = np.where((m_dir == 0) | (s_dir == 0), np.nan, (m_dir == s_dir).astype(float))
+    # The stand-in. Swayam's lean is, session for session, close to minus the
+    # sign of the 5-session return (same sign on ~87% of sessions across the
+    # catalogue), and Mūla's gap widens with recent moves too, so the engines
+    # agree more often than chance whatever either is worth. ``proxy_agree``
+    # is the same agreement with Swayam replaced by −sign(5-session return),
+    # on the same sessions: the number an "agreement" has to be read against
+    # (catalogue median: 66% for Swayam, 65% for the stand-in — audit Dec 2026).
+    if "Price" in fvo_ts.columns:
+        lp = np.log(pd.to_numeric(fvo_ts["Price"], errors="coerce").where(lambda x: x > 0))
+        r5 = lp.diff(5).reindex(j.index)
+        p_dir = -np.sign(r5)
+        j["proxy_agree"] = np.where(j["agree"].isna() | ~np.isfinite(r5), np.nan,
+                                    (m_dir == p_dir).astype(float))
+    else:
+        j["proxy_agree"] = np.nan
 
     detector = CrossSystemDivergenceDetector()
     for row in j.itertuples():
@@ -256,10 +276,12 @@ def run_convergence(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.
     both = j["agree"].dropna()
     console.item("Both engines", f"{len(j)} sessions ({int(j['swayam_native'].sum())} with a native Swayam row)")
     if len(both):
-        console.item("Sign agreement", f"{both.mean():.0%} of the {len(both)} sessions on which both lean")
+        _px = j["proxy_agree"].dropna()
+        console.item("Sign agreement", f"{both.mean():.0%} of the {len(both)} sessions on which both lean"
+                     + (f" · a 5-session-return stand-in agrees {_px.mean():.0%}" if len(_px) else ""))
     console.item("Divergence events", len(events))
     consensus = consensus_series(fvo_ts, swayam_daily)
-    return {"convergence_df": j[["fvo", "mula_lean", "swayam_lean", "swayam_native", "agree"]],
+    return {"convergence_df": j[["fvo", "mula_lean", "swayam_lean", "swayam_native", "agree", "proxy_agree"]],
             "events": events,
             "hero_series": (consensus["Consensus"].rename("Consensus") if not consensus.empty else None)}
 

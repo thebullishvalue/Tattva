@@ -9,6 +9,15 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.1.26] — 2026-12-08 — *Zero reads as zero*
+### Fixed
+- **A figure that rounds to zero reads as zero.** A table coloured a signed cell by its unrounded value:
+  +0.004 printed as 0.00 took the gain colour, and a column of zeros could read as a split between gains and
+  losses (Pragyam's Style Attribution showed one). A cell that shows zero now takes no colour and no sign
+  ("−0.00" is "0.00", "+0.0%" is "0.0%"), in the shared table and in every column it sign-colours.
+
+---
+
 ## [3.1.25] — 2026-12-04 — *Every number signed with a minus*
 ### Fixed
 - **Every signed number carries the typographic minus** (−0.97, not -0.97), as the family writes them. It

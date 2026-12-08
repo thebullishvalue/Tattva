@@ -3,8 +3,12 @@ matcher is graded against assuming that drift (analytics.analogs)."""
 import numpy as np
 import pandas as pd
 
-from analytics.analogs import (CALIB_BAND, analog_skill_by_horizon, pool_drift,
-                               summarize_forward)
+from analytics.analogs import (
+    CALIB_BAND,
+    analog_skill_by_horizon,
+    pool_drift,
+    summarize_forward,
+)
 
 
 def _ts(n=900, drift=0.0008, seed=5, flat_share=0.0):

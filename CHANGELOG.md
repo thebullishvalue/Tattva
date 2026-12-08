@@ -9,6 +9,44 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.2.0] — 2026-12-08 — *The Read says what followed it*
+A day-by-day audit of the Overview Read across all 28 targets (71,825 sessions) found the same-day logic
+sound but the presentation claiming more than the record supports: the state words did not predict in the
+contrarian direction on any target at t ≥ 2, gaps closed mostly by fair value moving rather than price, the
+Swayam row was inverted (claims it "confirmed" did worse than claims it "contradicted"), and the expected
+move had no rank skill (IC −0.001, sign right 49%). Every reading is now shown with its own measured record.
+### Changed
+- **The Read is a valuation read, graded over the horizon.** Under the headline it now says what followed the
+  same reading on this target: price's move against its usual h-session move after past cheap (or rich)
+  sessions, with its standard error, and how those gaps closed — how often they narrowed and how much of the
+  narrowing price did versus fair value (`convergence.intelligence.read_record`, `gap_closure`).
+- **A reading is coloured only by its measured record.** Reversion, cross-section and Swayam rows are split
+  by their reading on each past claim day (`conditional_record`); a row shows green or red only when claims
+  made with the current reading differ from holding by ≥ 2 standard errors (`EVIDENCE_T`), and the measured
+  split is printed in the row. Labels describe the reading ("Swayam aligned", "blocks agree",
+  "P(reverts) 85%"), not a verdict on it. The size of the gap is shown as information, not as support.
+- **How long the word has held, and how this target usually reads.** The Read gives the current run of the
+  state word against its typical spell (median two sessions), and the share of history read cheap and rich,
+  naming a lean where one exists (most indices and FX lean rich). The Overview Valuation KPI shows the day count.
+- **Swayam is read on the valuation's session**, not on its own last row: when Mūla withholds the newest
+  session, the verdict and the Net Breadth KPI no longer set a different day's breadth beside it.
+- **No directional colour without a record.** Overview's Valuation and Swayam Net Breadth KPIs, and the Mūla
+  page's Valuation KPI, are neutral; the Data record no longer sign-colours the ECM drift.
+- **The expected move is the ECM drift, a model output.** It is removed from the Read; on the Mūla page it is
+  relabelled, uncoloured, and shown with its own walk-forward IC. "Price Reverts" is
+  "P(Price-Side Reversion)", with the measured share of past closing that price did.
+### Added
+- **The run says whether the print record was the vendor's or inferred** (`report["print_mask"]`), with a
+  notice and a Read caveat when inferred: without the vendor mask the engine infers which quotes were fresh
+  prints, and the valuation can differ.
+- The grading console prints each reading's split and the gap-closure split.
+### Known
+- Prep admits a predictor by its full-history print count, and the panel's columns enter the factor model, so
+  a valuation rebuilt from a short early-history cut can differ from the full run's row for that date (0.3% of
+  Nifty and 8.3% of Bitcoin rows at a 2021 cut). Cuts from 2023 on reproduce the issued read to 1e-12.
+
+---
+
 ## [3.1.26] — 2026-12-08 — *Zero reads as zero*
 ### Fixed
 - **A figure that rounds to zero reads as zero.** A table coloured a signed cell by its unrounded value:

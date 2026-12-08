@@ -303,19 +303,44 @@ def _recent_divergences(window: int) -> int:
     return int((when >= start).sum())
 
 
-def _compute_hero_verdict(signal: dict, target: str, horizon: int) -> dict:
+def _swayam_asof(sw: pd.DataFrame | None, asof) -> pd.Series | None:
+    """Swayam's row for the valuation's session — never a later or positional one.
+
+    The verdict reads both engines on ONE session: Mūla's published row. When
+    Mūla withholds the newest session, Swayam's newest row would otherwise be a
+    different day from the valuation it is set beside.
+    """
+    if sw is None or sw.empty:
+        return None
+    if asof is None or pd.isna(asof):
+        return sw.iloc[-1]
+    ix = pd.DatetimeIndex(pd.to_datetime(sw.index, errors="coerce")).normalize()
+    hit = np.flatnonzero(ix <= pd.Timestamp(asof).normalize())
+    return sw.iloc[hit[-1]] if len(hit) else None
+
+
+def _mula_asof(signal: dict, prep) -> pd.Timestamp | None:
+    r = (signal or {}).get("published_row")
+    try:
+        return pd.Timestamp(prep.calendar[int(r)]) if r is not None else None
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def _compute_hero_verdict(signal: dict, target: str, horizon: int, prep=None) -> dict:
     """Gather the run's readings and build the verdict. Pure assembly.
 
     All interpretation lives in ``ui.components.build_hero_verdict``. Computed
     once per rerun, so every page's command bar reads the object Overview renders.
     """
     from analytics.analogs import MIN_EFFECTIVE_N
-    _sw = st.session_state.get("swayam_daily")
+    _asof = _mula_asof(signal, prep) if prep is not None else None
+    _last = _swayam_asof(st.session_state.get("swayam_daily"), _asof)
     swayam_breadth = None
-    if _sw is not None and not _sw.empty:
-        _last = _sw.iloc[-1]
+    if _last is not None:
         swayam_breadth = {"oversold_pct": float(_last.get("Oversold_Pct", 0.0)),
-                          "overbought_pct": float(_last.get("Overbought_Pct", 0.0))}
+                          "overbought_pct": float(_last.get("Overbought_Pct", 0.0)),
+                          "asof": _last.name}
     return build_hero_verdict(
         mula=signal,
         swayam_breadth=swayam_breadth,
@@ -327,6 +352,8 @@ def _compute_hero_verdict(signal: dict, target: str, horizon: int) -> dict:
         horizon_days=int(horizon),
         div_window=DIV_LOOKBACK,
         min_precedent_n=MIN_EFFECTIVE_N,
+        read=(st.session_state.get("edges") or {}).get("read"),
+        mask_inferred=bool(prep is not None and prep.report.get("print_mask") == "inferred"),
     )
 
 
@@ -668,6 +695,13 @@ def main():
         _hidden_pages(lambda: st.error(message))
         return
     data = df  # the tape reads the fetched panel
+    if prep.report.get("print_mask") == "inferred":
+        _notices.append({
+            "kind": "warning", "title": "Print record inferred",
+            "body": ("This data carried no vendor print record, so which quotes were fresh "
+                     "prints was inferred. The valuation can differ from one built on the vendor "
+                     "record; refresh the data to restore it."),
+        })
 
     cache_key = f"{prep.cache_key}|{(df.attrs or {}).get('panel_fingerprint', '')}"
     if st.session_state.get("engine_cache") != cache_key:
@@ -749,7 +783,7 @@ def main():
     # ─── Hero verdict — computed once. Rendered in full only on Overview;
     # every page's command bar reads the SAME object, so nothing can disagree
     # with what Overview shows.
-    verdict = _compute_hero_verdict(signal, active_target, FWD_HORIZON)
+    verdict = _compute_hero_verdict(signal, active_target, FWD_HORIZON, prep)
 
     # ─── Chart window — read here, RENDERED in a chart panel header ────────
     # Read here (the filtered series below needs it) but drawn inside the panel
@@ -818,8 +852,10 @@ def main():
         _top_bar()
         _swd = st.session_state.get("swayam_daily")
         _os = _ob = None
-        if _swd is not None and not _swd.empty and {"Oversold_Pct", "Overbought_Pct"} <= set(_swd.columns):
-            _os, _ob = float(_swd["Oversold_Pct"].iloc[-1]), float(_swd["Overbought_Pct"].iloc[-1])
+        _swrow = (_swayam_asof(_swd, _mula_asof(signal, prep))
+                  if _swd is not None and {"Oversold_Pct", "Overbought_Pct"} <= set(_swd.columns) else None)
+        if _swrow is not None:
+            _os, _ob = float(_swrow["Oversold_Pct"]), float(_swrow["Overbought_Pct"])
         _cdf = st.session_state.get("convergence_df")
         _ag = (_cdf["agree"].dropna().tail(60) if _cdf is not None and not _cdf.empty
                and "agree" in _cdf.columns else pd.Series(dtype=float))
@@ -839,9 +875,10 @@ def main():
                              else "danger" if verdict["signal_class"] == "sell" else "neutral")},
             {"label": "Valuation", "value": (_val.get("state") or "—").title() if _fvo_v is not None else "—",
              "subtext": (f"{_fvo_v:+.2f} · {_pct_txt}{abs(_val['pct']):.1f}% {_val['side']}"
+                         + (f" · day {_val['run']}" if _val.get("run") else "")
                          if _fvo_v is not None else "no published valuation"),
-             "color_class": ("success" if _fvo_v is not None and _fvo_v <= -0.5
-                             else "danger" if _fvo_v is not None and _fvo_v >= 0.5 else "neutral")},
+             # A state, not a call: cheap is not "good" until the record says so.
+             "color_class": "neutral"},
             {"label": "Class Record",
              "value": f"{_trust['hit']:.1f}%" if _has_rec else "—",
              "subtext": (f"vs {_trust['base']:.1f}% any day · t {_trust['t']:+.2f}"
@@ -855,16 +892,16 @@ def main():
             {"label": "Swayam Net Breadth",
              "value": f"{_os - _ob:+.0f} pts" if _os is not None else "—",
              "subtext": f"{_os:.0f}% oversold · {_ob:.0f}% overbought" if _os is not None else "no Swayam read",
-             "color_class": ("success" if _os is not None and _os - _ob > 10
-                             else "danger" if _os is not None and _os - _ob < -10 else "neutral")},
+             # Breadth's sign has not been shown to predict here — see the Read.
+             "color_class": "neutral"},
             {"label": "Engine Agreement", "value": f"{_agree:.0%}" if _agree is not None else "—",
              "subtext": (f"same sign, last {len(_ag)} sessions both leaned" if _agree is not None
                          else "too few sessions on which both lean"), "color_class": "neutral"},
         ], max_cols=6)
         render_section_header(
             "The Read",
-            "Where the target sits against the cross-section, whether the record licenses "
-            "calling it, and the six readings behind it.",
+            "Where the target sits against the cross-section, what followed the same reading "
+            "before, whether the record licenses calling it, and the six readings behind it.",
             icon="target", accent="accent",
         )
         render_hero_card(verdict)
@@ -873,7 +910,7 @@ def main():
         _top_bar(windowed=True)
         _safe_render("Mūla", lambda: render_mula_tab(
             engine, ts_filtered, x_axis, signal, model_stats, ts, active_target,
-            edge=_edges.get("mula"), horizon=FWD_HORIZON))
+            edge=_edges.get("mula"), horizon=FWD_HORIZON, read=_edges.get("read")))
 
     def _page_swayam() -> None:
         _top_bar(windowed=True)

@@ -45,8 +45,8 @@ def build_record(ts: pd.DataFrame) -> pd.DataFrame:
         "Price": "Price", "FairValue": "Fair value", "FairValueLo": "Fair value lo (95%)",
         "FairValueHi": "Fair value hi (95%)", "PctMispricing": "Gap %", "FVO": "Oscillator σ",
         "Regime": "Valuation", "ModelSpread": "Model spread bps", "XSConsistency": "Cross-section",
-        "MRProb": "P(price reverts)", "MulaKappa": "κ̂ (price-side)",
-        "MulaDriftPct": "Expected move %", "MulaSdPct": "Expected move SD %",
+        "MRProb": "P(price-side reversion)", "MulaKappa": "κ̂ (price-side)",
+        "MulaDriftPct": "ECM drift %", "MulaSdPct": "ECM drift SD %",
         "OversoldBreadth": "Windows cheap %", "OverboughtBreadth": "Windows rich %",
         "ConvictionBounded": "Window agreement", "Provisional": "Provisional", "Valid": "Valued",
     }
@@ -127,7 +127,7 @@ def render_data_tab(ts_filtered, ts, active_target):
         max_rows=_CAP, max_height=560, window=True,
         footer=(f"Showing the newest {_CAP:,} of {len(view):,} — the export has all of them."
                 if len(view) > _CAP else ""),
-        sign_color_cols={"Gap %", "Oscillator σ", "Expected move %", "Swayam net breadth"},
+        sign_color_cols={"Gap %", "Oscillator σ"},
     )
 
     csv_data = record.reset_index().to_csv(index=False).encode("utf-8")

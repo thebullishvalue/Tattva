@@ -26,7 +26,7 @@ def test_six_evidence_rows_in_order_and_no_score():
     assert [g["name"] for g in v["evidence"]] == [
         "mispricing", "reversion", "cross_section", "convergence", "edge", "precedent"]
     assert "conviction" not in v and "gates" not in v and "binding" not in v
-    assert all(g["tone"] in ("supports", "neutral", "against") for g in v["evidence"])
+    assert all(g["tone"] in ("supports", "neutral", "against", "info") for g in v["evidence"])
 
 
 def test_a_licensed_side_is_called():
@@ -92,3 +92,64 @@ def test_precedent_counts_only_when_the_matcher_has_skill():
 def test_withheld_session_and_divergences_are_flagged():
     v = _v(mula=dict(MULA, asof_row_withheld=True, withheld_reason="market closed"), n_divergences=2)
     assert "market closed" in v["caveat"] and "2 Mūla/Swayam" in v["risk"]
+
+
+# ── What followed the read: tones come from measured records, not from values ──
+
+def _split(t_with, t_against, n=400):
+    side = lambda t: dict(n_claims=n, excess_bps=30.0 * t, se_bps=30.0, t=t)   # noqa: E731
+    return {"with": side(t_with), "against": side(t_against), "t_diff": t_with - t_against}
+
+
+READ = {"convergence": _split(-2.3, 2.1), "cross_section": _split(0.2, -0.1),
+        "reversion": _split(2.5, 0.0),
+        "closure": {"long": dict(n=500, narrowed_pct=60.0, closure_pct=20.0, price_share=8.0)},
+        "history": dict(state="CHEAP", run=4, typical=2.0, cheap_pct=30.0, rich_pct=45.0,
+                        mean_fvo=0.2, n=3000, spells=200)}
+
+
+def test_a_reading_has_no_tone_until_it_is_graded():
+    rows = {g["name"]: g for g in _v()["evidence"]}         # no read record at all
+    for k in ("reversion", "cross_section", "convergence"):
+        assert rows[k]["tone"] == "neutral"
+    assert rows["mispricing"]["tone"] == "info"                # a size, never a forecast
+
+
+def test_a_reading_that_has_hurt_shows_as_against_even_when_it_agrees():
+    rows = {g["name"]: g for g in _v(read=READ)["evidence"]}
+    # Swayam leans the same way as the claim, but claims made with it have lost.
+    assert rows["convergence"]["label"] == "Swayam aligned"
+    assert rows["convergence"]["tone"] == "against"
+    assert rows["cross_section"]["tone"] == "neutral"          # |t| < 2: not measured either way
+    assert rows["reversion"]["tone"] == "supports"             # P ≥ 0.8 and that bucket has paid
+    assert "price did 8%" in rows["reversion"]["detail"]
+
+
+def test_the_read_says_what_followed_and_how_long_it_has_held():
+    v = _v(read=READ, class_record=dict(RECORD, long=BAD))
+    assert v["followed"].startswith("After the 4,000 past cheap sessions on this target")
+    assert "price did 8%" in v["followed"]
+    assert "Cheap for 4 sessions" in v["context"] and "typically last 2" in v["context"]
+    assert "leans rich" in v["context"]
+    assert "expected" not in v["followed"].lower()             # no model drift as a forecast
+    fair = _v(mula=dict(MULA, fvo=0.1, pct_mispricing=0.002, valuation_state="FAIR"), read=READ)
+    assert "no claim" in fair["followed"]
+
+
+def test_no_expected_move_in_the_read():
+    v = _v(read=READ)
+    text = " ".join([v["headline"], v["limit"], v["followed"] or ""]
+                    + [g["detail"] for g in v["evidence"]])
+    assert "expected 10-d move" not in text and "0.90%" not in text
+
+
+def test_inferred_print_mask_is_a_caveat():
+    assert _v()["caveat"] is None
+    assert "inferred" in _v(mask_inferred=True)["caveat"]
+
+
+def test_swayam_reading_names_its_session():
+    import pandas as pd
+    v = _v(swayam_breadth={"oversold_pct": 60, "overbought_pct": 10,
+                           "asof": pd.Timestamp("2026-11-30")})
+    assert "30 Nov 2026" in {g["name"]: g for g in v["evidence"]}["convergence"]["detail"]

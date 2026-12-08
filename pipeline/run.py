@@ -135,8 +135,8 @@ def _log_mula(engine: MulaEngine, prep: PreparedPanel) -> dict:
     console.item("R² vs Trailing Mean", f"{_fmt(stats.get('r2_vs_anchor'), '+.3f')} (edge over a 252d anchor)")
     console.item("Model Spread", f"{_fmt((sig.get('model_spread') or 0) * 10000, '.1f')} bps (SD of the fair-value level)")
     console.item("Cross-Section", f"{_fmt(sig.get('xs_consistency'), '.2f')} (leave-one-block-out sign agreement)")
-    console.item("Price Reverts", f"P={_fmt(sig.get('mr_prob'), '.2f')} · κ̂ {_fmt(sig.get('mula_kappa'), '+.4f')}/d · "
-                 f"expected {h}d move {_fmt(sig.get('expected_drift_pct'), '+.2f')}% "
+    console.item("Price-side reversion", f"P={_fmt(sig.get('mr_prob'), '.2f')} · κ̂ {_fmt(sig.get('mula_kappa'), '+.4f')}/d · "
+                 f"ECM {h}d drift {_fmt(sig.get('expected_drift_pct'), '+.2f')}% "
                  f"± {_fmt(sig.get('drift_sd_pct'), '.2f')}%")
     console.item("Gap Half-Life", f"{_fmt(sig.get('gap_half_life'), '.0f')}d (online AR1) · "
                  f"OU {_fmt(sig.get('ou_half_life'), '.0f')}d (full history)")
@@ -264,6 +264,23 @@ def run_convergence(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.
             "hero_series": (consensus["Consensus"].rename("Consensus") if not consensus.empty else None)}
 
 
+def _log_read(r: dict) -> None:
+    """One console line per measured reading, and the gap-closure split."""
+    for k, name in (("reversion", "Reversion"), ("cross_section", "Cross-section"),
+                    ("convergence", "Swayam alignment")):
+        c = r.get(k)
+        if not c:
+            continue
+        w, a = c["with"], c["against"]
+        console.item(f"{name} split", f"with {w['n_claims']} · {_fmt(w['excess_bps'], '+.0f')} bps · "
+                     f"against {a['n_claims']} · {_fmt(a['excess_bps'], '+.0f')} bps · "
+                     f"t(diff) {_fmt(c['t_diff'], '+.2f')}")
+    cl = (r.get("closure") or {}).get("all") or {}
+    if cl.get("n"):
+        console.item("Gap closure", f"narrowed on {_fmt(cl['narrowed_pct'], '.0f')}% of {cl['n']} claims · "
+                     f"price did {_fmt(cl['price_share'], '.0f')}% of the closing")
+
+
 def grade(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.DataFrame) -> dict:
     """Every engine's lean against the h-session forward return."""
     h = prep.config.forecast_horizon
@@ -278,14 +295,20 @@ def grade(prep: PreparedPanel, fvo_ts: pd.DataFrame, swayam_daily: pd.DataFrame)
         if c["n_claims"]:
             console.item("Call as issued", f"{c['n_claims']} claims · hit {c['hit']:.1f}% vs base "
                          f"{c['base']:.1f}% · excess {c['excess_bps']:+.0f} ± {c['se_bps']:.0f} bps per claim")
+        sw_net = None
         if not swayam_daily.empty:
             sw = (swayam_daily[swayam_daily["_Native"].astype(bool)]
                   if "_Native" in swayam_daily.columns else swayam_daily)
             edges["swayam"] = intelligence.series_edge(
                 pd.Series([breadth_lean(a, b) for a, b in zip(sw["Oversold_Pct"], sw["Overbought_Pct"])],
                           index=sw.index), price, h)
+            sw_net = (pd.to_numeric(sw["Oversold_Pct"], errors="coerce")
+                      - pd.to_numeric(sw["Overbought_Pct"], errors="coerce")) / 100.0
+        # What followed the read: each reading's split record, how gaps closed.
+        edges["read"] = intelligence.read_record(fvo_ts, price, h, sw_net)
+        _log_read(edges["read"])
         for k, e in edges.items():
-            if k == "call":
+            if k in ("call", "read"):
                 continue
             console.item(f"{'Mūla' if k == 'mula' else k.capitalize()} edge", (f"IC {e['ic']:+.3f} ± {e['se']:.3f} · {e['n']} calls · "
                                        f"{e['positive_blocks']}/{e['scored_blocks']} periods +")

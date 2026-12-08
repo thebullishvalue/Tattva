@@ -58,8 +58,9 @@ TOOLTIPS = {
     "valuation": (
         "The Mūla oscillator: how far price sits from the fair-value level the macro "
         "cross-section implies, in units of the gap's own typical size. Inside ±0.5σ is the "
-        "normal day-to-day noise of price around fair value and no claim is made; ±2σ is a "
-        "deep mispricing. This is the one directional claim Tattva makes."
+        "normal day-to-day noise of price around fair value; ±2σ is a deep mispricing. It is a "
+        "reading of where price sits, not a forecast: what followed the same reading before "
+        "on this target is shown in the Read on Overview."
     ),
     "fair_value": (
         "The price level the whole traded cross-section implies today, from a recursive "
@@ -71,13 +72,15 @@ TOOLTIPS = {
         "Does PRICE move to close the gap? The error-correction layer regresses each day's "
         "price change on yesterday's gap. κ̂ > 0 means price moves toward fair value; this is "
         "the probability that it does, from the coefficient's own uncertainty. It matters "
-        "because a gap can also close by fair value moving to price — which is stationary, "
-        "and is not a trade."
+        "because a gap can also close by fair value moving to price, which is not a trade. "
+        "The subtext shows how past gaps on this target actually closed: the share of the "
+        "closing that price did."
     ),
     "drift": (
         "The price move the error-correction regression expects over the horizon, given "
-        "today's gap and how persistent gaps are, with its one-SD range. A gap that is real "
-        "but small relative to normal price noise shows up here as a small expected move."
+        "today's gap and how persistent gaps are, with its one-SD range. It is a model output, "
+        "not a forecast Tattva stands behind: the subtext is its own walk-forward rank IC "
+        "against the realised move, and it is not coloured by sign."
     ),
     "r2_vs_anchor": (
         "The published fair value versus the honest competing hypothesis: that price simply "
@@ -158,7 +161,8 @@ def _state_tone(state: str) -> str:
 #  1 · THE READ
 # ═══════════════════════════════════════════════════════════════════════
 
-def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int) -> None:
+def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int,
+                 read: dict | None = None) -> None:
     fvo = _num(signal, "fvo")
     pct = (_num(signal, "pct_mispricing") or 0.0) * 100.0
     state = valuation_state(fvo)
@@ -173,6 +177,11 @@ def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int
     drift = _num(signal, "expected_drift_pct")
     dsd = _num(signal, "drift_sd_pct")
     ic = (edge or {}).get("ic")
+    rd = read or {}
+    _side = "long" if (fvo or 0.0) < 0 else "short"
+    _clo = ((rd.get("closure") or {}).get(_side if state not in ("FAIR", "NO VALUATION") else "all") or {})
+    _ps = _num(_clo, "price_share")
+    _dic = _num(rd.get("drift") or {}, "ic")
 
     _pctile = ordinal_percentile(_num(signal, "gap_percentile"))
     _pctile = f" · {_pctile} of its own history" if _pctile else ""
@@ -181,24 +190,22 @@ def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int
          "subtext": (f"{fvo:+.2f} typical gaps{_pctile} · {abs(pct):.1f}% "
                      f"{'below' if pct < 0 else 'above'} fair value"
                      if fvo is not None else "no published valuation"),
-         "color_class": _state_tone(state), "tooltip": TOOLTIPS["valuation"]},
+         # A state, not a call — coloured only where the record licenses one (Overview).
+         "color_class": "neutral", "tooltip": TOOLTIPS["valuation"]},
         {"label": "Fair Value", "value": f"{fv:,.2f}" if fv is not None else "—",
          "subtext": (f"95% band {lo:,.2f} – {hi:,.2f}" if lo is not None else "level the world implies"),
          "color_class": "violet", "tooltip": TOOLTIPS["fair_value"]},
-        {"label": "Price Reverts", "value": f"{rev:.0%}" if rev is not None else "—",
-         "subtext": (f"price-side half-life {hl:.0f}d" if hl is not None and hl < 2000
-                     else "price does not close the gap" if rev is not None and rev < 0.5
-                     else "P(price moves toward fair value)"),
-         "color_class": ("success" if rev is not None and rev >= 0.8 else
-                         "warning" if rev is not None and rev >= 0.5 else "danger"),
-         "tooltip": TOOLTIPS["reversion"]},
-        {"label": f"Expected {horizon}D Move", "value": f"{drift:+.2f}%" if drift is not None else "—",
-         "subtext": f"± {dsd:.2f}% (1 SD) from error correction" if dsd is not None else "error-correction read",
-         "color_class": ("success" if drift is not None and drift > 0 else
-                         "danger" if drift is not None and drift < 0 else "neutral"),
-         "tooltip": TOOLTIPS["drift"]},
+        {"label": "P(Price-Side Reversion)", "value": f"{rev:.0%}" if rev is not None else "—",
+         "subtext": (f"past gaps here: price did {_ps:.0f}% of the closing" if _ps is not None
+                     else f"price-side half-life {hl:.0f}d" if hl is not None and hl < 2000
+                     else "ECM coefficient, not measured closing"),
+         "color_class": "neutral", "tooltip": TOOLTIPS["reversion"]},
+        {"label": f"ECM {horizon}D Drift", "value": f"{drift:+.2f}%" if drift is not None else "—",
+         "subtext": ((f"± {dsd:.2f}% · " if dsd is not None else "")
+                     + (f"measured IC {_dic:+.3f}" if _dic is not None else "not yet graded")),
+         "color_class": "neutral", "tooltip": TOOLTIPS["drift"]},
         {"label": "Walk-Forward IC", "value": f"{ic:+.3f}" if ic is not None else "—",
-         "subtext": f"Mūla's call, non-overlapping {horizon}d" if ic is not None else "not yet graded",
+         "subtext": f"Mūla's lean, non-overlapping {horizon}d" if ic is not None else "not yet graded",
          "color_class": ("success" if ic is not None and ic >= 0.05 else
                          "warning" if ic is not None and ic > 0 else
                          "danger" if ic is not None else "neutral")},
@@ -355,15 +362,15 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon):
                                  fill="tonexty", fillcolor=chart_rgba("slate", 0.10),
                                  showlegend=False, hoverinfo="skip"), row=2, col=1)
         fig.add_trace(go.Scatter(
-            x=x_axis, y=d, mode="lines", name=f"Expected {horizon}d move",
+            x=x_axis, y=d, mode="lines", name=f"ECM {horizon}d drift (model, not a forecast)",
             line=dict(color=chart_color("accent"), width=1.4),
-            hovertemplate="%{y:+.2f}%<extra>Expected move</extra>",
+            hovertemplate="%{y:+.2f}%<extra>ECM drift</extra>",
         ), row=2, col=1)
         fig.add_hline(y=0, line_color=grid_rgba(0.10), line_width=0.6, row=2, col=1)
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM + 80))
     style_axes(fig, y_title="Pool weight", y_range=[0, 1], row=1, col=1)
     style_axes(fig, y_title=f"{horizon}d move %", row=2, col=1)
-    render_chart_panel(fig, "mula_ecm", units="pool weight · expected move")
+    render_chart_panel(fig, "mula_ecm", units="pool weight · ECM drift")
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -556,7 +563,7 @@ def _render_window_agreement(ts_filtered, x_axis, signal, windows):
 # ═══════════════════════════════════════════════════════════════════════
 
 def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active_target,
-                    edge: dict | None = None, horizon: int = 10):
+                    edge: dict | None = None, horizon: int = 10, read: dict | None = None):
     """Mūla tab — the valuation call, its evidence, and its record."""
     fvo = _num(signal, "fvo")
     pct = (_num(signal, "pct_mispricing") or 0.0) * 100.0
@@ -577,7 +584,7 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
                   f"this is the last session that was.")
 
     render_section_header("Mūla — The Valuation Call", claim, icon="target", accent="violet")
-    _render_read(signal, ts, edge, horizon)
+    _render_read(signal, ts, edge, horizon, read)
 
     render_section_header(
         "Price & Fair Value",

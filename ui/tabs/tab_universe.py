@@ -35,7 +35,7 @@ def _display(res: pd.DataFrame) -> pd.DataFrame:
         "Gap %": ok["pct_gap"],
         "Percentile of own history": ok["gap_percentile"],
         "Gap half-life (d)": ok["half_life"],
-        "P(price reverts)": ok["mr_prob"],
+        "P(price-side reversion)": ok["mr_prob"],
         "Cross-section": ok["xs_consistency"],
         "Own hit %": ok["hit"],
         "Any-day %": ok["base"],
@@ -102,7 +102,7 @@ def render_universe_tab(df: pd.DataFrame, active_target: str) -> None:
         view, "universe-table", context=f"{len(view)} targets · cheapest first",
         label_col="Target", max_height=720,
         col_precision={"Gap (typical sizes)": 2, "Gap %": 1, "Percentile of own history": 0,
-                       "Gap half-life (d)": 0, "P(price reverts)": 2, "Cross-section": 2,
+                       "Gap half-life (d)": 0, "P(price-side reversion)": 2, "Cross-section": 2,
                        "Own hit %": 1, "Any-day %": 1, "Claims": 0},
     )
     bad = res[res["error"].notna()]

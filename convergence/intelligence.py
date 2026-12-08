@@ -25,7 +25,8 @@ from core.semantics import claim_direction
 
 log = logging.getLogger(__name__)
 
-__all__ = ["series_edge", "claim_outcomes", "call_outcomes", "call_record", "summarise_outcomes"]
+__all__ = ["series_edge", "claim_outcomes", "call_outcomes", "call_record", "summarise_outcomes",
+           "conditional_record", "gap_closure", "state_history", "read_record"]
 
 
 def _forward_log_return(price: pd.Series, horizon: int, lag: int = EXECUTION_LAG) -> pd.Series:
@@ -287,3 +288,146 @@ def call_record(fvo: pd.Series, price: pd.Series, horizon: int,
     rec = summarise_outcomes(call_outcomes(fvo, price, horizon, lag), horizon, n_blocks)
     rec["lag"] = int(lag)
     return rec
+
+
+# ════════════════════════════════════════════════════════════════════════
+# What followed the read — the record each piece of evidence has earned
+# ════════════════════════════════════════════════════════════════════════
+#
+# A reading shown beside the call ("Swayam confirms", "price reverts", "the
+# world agrees") claims to say something about how the call will go. These
+# functions measure whether it has: the same claim outcomes as the call record,
+# split by the reading on the claim day. A reading earns a tone only when the
+# split is measured — never from its own value.
+
+#: |t| a split must reach before a reading is shown as helping or hurting.
+EVIDENCE_T = 2.0
+
+
+def conditional_record(fvo: pd.Series, price: pd.Series, horizon: int,
+                       condition: pd.Series, lag: int = EXECUTION_LAG) -> dict:
+    """The call record split by a reading on the claim day.
+
+    ``condition`` holds ``"with"``, ``"against"`` or anything else (unsplit)
+    per session. Returns ``{"with": side, "against": side, "t_diff"}`` where
+    each side is graded as :func:`summarise_outcomes` grades a side, and
+    ``t_diff`` is the difference in excess return per claim (with − against)
+    over its standard error.
+    """
+    h = max(1, int(horizon))
+    out = call_outcomes(fvo, price, h, lag)
+    cond = _datetime_index(pd.Series(condition)).reindex(out.index)
+    rec = {k: _side(out[(cond == k).to_numpy()], h) for k in ("with", "against")}
+    w, a = rec["with"], rec["against"]
+    se = float(np.hypot(w["se_bps"], a["se_bps"])) if w["n_claims"] > 1 and a["n_claims"] > 1 else float("nan")
+    rec["t_diff"] = (float((w["excess_bps"] - a["excess_bps"]) / se)
+                     if np.isfinite(se) and se > 0 else float("nan"))
+    rec["horizon"] = h
+    return rec
+
+
+def gap_closure(price: pd.Series, fair_value: pd.Series, fvo: pd.Series, horizon: int,
+                lag: int = EXECUTION_LAG) -> dict:
+    """How claim gaps actually closed over the call's window, per side.
+
+    For every claim session, the log gap ``log P − log FV`` from ``t+lag`` to
+    ``t+lag+h``: how often it narrowed, and how much of the narrowing came from
+    PRICE moving toward fair value rather than fair value moving to price. A
+    call profits only from the price part.
+    """
+    h = max(1, int(horizon))
+    p = _datetime_index(pd.to_numeric(pd.Series(price), errors="coerce").astype(float))
+    fv = _datetime_index(pd.to_numeric(pd.Series(fair_value), errors="coerce").astype(float)).reindex(p.index)
+    f = _datetime_index(pd.to_numeric(pd.Series(fvo), errors="coerce").astype(float)).reindex(p.index)
+    lp, lfv = np.log(p.where(p > 0)), np.log(fv.where(fv > 0))
+    gap = lp - lfv
+    g0, g1 = gap.shift(-int(lag)), gap.shift(-(int(lag) + h))
+    dp = lp.shift(-(int(lag) + h)) - lp.shift(-int(lag))
+    d = f.map(claim_direction)
+    frame = pd.DataFrame({"d": d, "g0": g0, "g1": g1, "dp": dp}).dropna()
+    frame = frame[frame["d"] != 0]
+
+    def one(x: pd.DataFrame) -> dict:
+        n = int(len(x))
+        if n == 0:
+            return {"n": 0, "narrowed_pct": float("nan"), "closure_pct": float("nan"),
+                    "price_share": float("nan")}
+        s = np.sign(x["g0"])
+        closed = -s * (x["g1"] - x["g0"])               # > 0 when the gap narrowed
+        by_price = -s * x["dp"]                          # price's part of it
+        mc = float(closed.mean())
+        return {"n": n, "narrowed_pct": float((x["g1"].abs() < x["g0"].abs()).mean() * 100.0),
+                "closure_pct": float(mc / x["g0"].abs().mean() * 100.0) if x["g0"].abs().mean() > 0 else float("nan"),
+                "price_share": float(by_price.mean() / mc * 100.0) if mc > 0 else float("nan")}
+
+    return {"long": one(frame[frame["d"] > 0]), "short": one(frame[frame["d"] < 0]),
+            "all": one(frame), "horizon": h}
+
+
+def state_history(fvo: pd.Series, state_of=None) -> dict:
+    """How long the current state word has held, its typical spell, and the lean.
+
+    ``run`` counts the published sessions the latest word has held;
+    ``typical`` is the median length of that word's completed spells. The lean
+    is the share of published sessions read cheap and rich, and the mean FVO —
+    a valuation that sits rich most of the time says so here.
+    """
+    from core.semantics import valuation_state
+    state_of = state_of or valuation_state
+    f = pd.to_numeric(pd.Series(fvo), errors="coerce").astype(float).dropna()
+    if f.empty:
+        return {"state": None, "run": 0, "typical": float("nan"), "spells": 0,
+                "cheap_pct": float("nan"), "rich_pct": float("nan"), "mean_fvo": float("nan"), "n": 0}
+    words = f.map(state_of).to_numpy()
+    change = np.r_[True, words[1:] != words[:-1]]
+    spell_id = np.cumsum(change)
+    lengths = pd.Series(spell_id).value_counts(sort=False).sort_index().to_numpy()
+    spell_word = words[change]
+    cur = words[-1]
+    done = lengths[:-1][spell_word[:-1] == cur]
+    d = f.map(claim_direction)
+    return {"state": str(cur), "run": int(lengths[-1]),
+            "typical": float(np.median(done)) if len(done) else float("nan"),
+            "spells": int(len(done)),
+            "cheap_pct": float((d > 0).mean() * 100.0), "rich_pct": float((d < 0).mean() * 100.0),
+            "mean_fvo": float(f.mean()), "n": int(len(f))}
+
+
+def read_record(fvo_ts: pd.DataFrame, price: pd.Series, horizon: int,
+                swayam_net: pd.Series | None = None, lag: int = EXECUTION_LAG) -> dict:
+    """Everything the Read reports about what followed it, on this target.
+
+    ``fvo_ts`` carries ``FVO`` and, where available, ``FairValue``, ``MRProb``
+    and ``XSConsistency``; ``swayam_net`` is the native Swayam net breadth
+    (oversold − overbought, as a share). Readings are split relative to the
+    claim's own direction.
+    """
+    h = max(1, int(horizon))
+    fvo = pd.to_numeric(fvo_ts["FVO"], errors="coerce").astype(float)
+    d = fvo.map(claim_direction).astype(float)
+    out: dict = {"horizon": h, "history": state_history(fvo)}
+
+    def _cut(series, with_, against):
+        s = pd.Series(np.where(with_(series), "with", np.where(against(series), "against", "")),
+                      index=series.index).where(series.notna(), "")
+        return s
+
+    if "MRProb" in fvo_ts.columns:
+        mr = pd.to_numeric(fvo_ts["MRProb"], errors="coerce")
+        out["reversion"] = conditional_record(fvo, price, h, _cut(mr, lambda x: x >= 0.8, lambda x: x < 0.55), lag)
+    if "XSConsistency" in fvo_ts.columns:
+        xs = pd.to_numeric(fvo_ts["XSConsistency"], errors="coerce")
+        out["cross_section"] = conditional_record(fvo, price, h, _cut(xs, lambda x: x >= 0.75, lambda x: x < 0.5), lag)
+    if swayam_net is not None and len(swayam_net):
+        net = pd.to_numeric(pd.Series(swayam_net), errors="coerce")
+        net = net[~net.index.duplicated(keep="last")].reindex(fvo.index)
+        al = net * d
+        out["convergence"] = conditional_record(fvo, price, h, _cut(al, lambda x: x > 0.1, lambda x: x < -0.1), lag)
+    if "MulaDriftPct" in fvo_ts.columns:
+        # The error-correction "expected move", graded like any other lean.
+        out["drift"] = series_edge(pd.to_numeric(fvo_ts["MulaDriftPct"], errors="coerce"), price, h)
+    if "FairValue" in fvo_ts.columns:
+        # The gap is measured on the valued close, which is what fair value is in.
+        close = fvo_ts["Price"] if "Price" in fvo_ts.columns else price
+        out["closure"] = gap_closure(close, pd.to_numeric(fvo_ts["FairValue"], errors="coerce"), fvo, h, lag)
+    return out

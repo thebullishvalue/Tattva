@@ -134,3 +134,60 @@ def test_no_divergence_on_a_session_mula_did_not_value():
     assert dd.detect({"fvo": float("nan")}, sw, "2024-01-02") is None
     assert dd.detect({"fvo": None}, sw, "2024-01-03") is None
     assert dd.get_events().empty
+
+
+# ── What followed the read (convergence.intelligence.read_record) ─────────
+
+def _toy(n=1200, seed=3):
+    import numpy as np
+    import pandas as pd
+    rng = np.random.default_rng(seed)
+    ix = pd.bdate_range("2018-01-01", periods=n)
+    lfv = np.cumsum(rng.normal(0, 0.01, n))
+    gap = np.zeros(n)
+    for i in range(1, n):
+        gap[i] = 0.95 * gap[i - 1] + rng.normal(0, 0.01)
+    lp = lfv + gap
+    fvo = pd.Series(gap / gap.std(), index=ix)
+    return pd.DataFrame({"FVO": fvo, "Price": np.exp(lp), "FairValue": np.exp(lfv),
+                         "MRProb": 0.9, "XSConsistency": np.where(np.arange(n) % 2, 0.9, 0.3)},
+                        index=ix)
+
+
+def test_gap_closure_splits_price_from_fair_value():
+    from convergence.intelligence import gap_closure
+    ts = _toy()
+    c = gap_closure(ts["Price"], ts["FairValue"], ts["FVO"], 10)
+    # Fair value is a random walk independent of the gap, so the closing is
+    # done by price: its share must be near 100%, and gaps mostly narrow.
+    assert c["all"]["n"] > 100
+    assert 60 < c["all"]["price_share"] < 140
+    assert c["all"]["narrowed_pct"] > 50
+    # Now let fair value do the closing: price is the random walk, and fair
+    # value is price minus the same mean-reverting gap.
+    walk = ts["FairValue"]
+    fv_closes = walk / (ts["Price"] / ts["FairValue"])
+    c2 = gap_closure(walk, fv_closes, ts["FVO"], 10)
+    assert c2["all"]["narrowed_pct"] > 50 and abs(c2["all"]["price_share"]) < 40
+
+
+def test_conditional_record_splits_claims_by_the_reading():
+    from convergence.intelligence import conditional_record, read_record
+    ts = _toy()
+    cond = ts["XSConsistency"].map(lambda x: "with" if x >= 0.75 else "against")
+    r = conditional_record(ts["FVO"], ts["Price"], 10, cond)
+    claims = int((ts["FVO"].abs() >= 0.5).sum())
+    assert 0 < r["with"]["n_claims"] + r["against"]["n_claims"] <= claims
+    assert abs(r["with"]["n_claims"] - r["against"]["n_claims"]) < 0.2 * claims
+    full = read_record(ts, ts["Price"], 10)
+    assert {"reversion", "cross_section", "closure", "history"} <= set(full)
+    assert full["reversion"]["against"]["n_claims"] == 0        # MRProb is 0.9 everywhere
+
+
+def test_state_history_counts_the_current_run():
+    import pandas as pd
+    from convergence.intelligence import state_history
+    f = pd.Series([0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+    h = state_history(f)
+    assert h["state"] == "RICH" and h["run"] == 4 and h["typical"] == 2.0 and h["spells"] == 1
+    assert round(h["rich_pct"]) == 67

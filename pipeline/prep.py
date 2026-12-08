@@ -174,9 +174,13 @@ def prepare(df: pd.DataFrame, target: str) -> PreparedPanel:
     price = pd.Series(data[target].to_numpy(dtype=np.float64), index=cal, name=target)
     panel = data[features].astype(float)
     panel.index = cal
+    printed = _print_mask(df, cal, features)
+    # Which quotes are fresh prints decides which instruments the engine may
+    # admit. Without the vendor's record the engine infers it, and the
+    # valuation can differ — so the run says which it used.
+    report["print_mask"] = "vendor" if printed is not None else "inferred"
     return PreparedPanel(target=target, calendar=cal, price=price, panel=panel,
-                         features=features, config=cfg, report=report,
-                         printed=_print_mask(df, cal, features))
+                         features=features, config=cfg, report=report, printed=printed)
 
 
 def _print_mask(df: pd.DataFrame, cal: pd.DatetimeIndex, features: list[str]) -> pd.DataFrame | None:
@@ -207,6 +211,9 @@ def log_report(report: dict, stage: str = "complete") -> None:
                      f"{len(dropped)} → {', '.join(dropped[:6])}{'…' if len(dropped) > 6 else ''}")
     if report.get("yield_cols_dropped"):
         console.item("Dropped · yields", f"{report['yield_cols_dropped']} raw yield levels")
+    if report.get("print_mask"):
+        console.item("Print record", "vendor" if report["print_mask"] == "vendor"
+                     else "inferred — the data carried no vendor print mask")
     if report.get("fingerprint"):
         console.item("Panel fingerprint", report["fingerprint"])
     if stage == "complete":

@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.1.26-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.2.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -48,10 +48,17 @@ It runs on free **yfinance** data. No API keys, no secrets, no database.
 | `CHEAP` / `RICH` · NO GRADED CALL | a claim, but that side's pooled record does not support acting; the record is printed |
 | `BUY` / `SELL` · GRADED CALL | a claim whose side of the asset-class record is licensed |
 
-Under it are six readings, each with its number: mispricing, price-side
-reversion, cross-section agreement, Swayam's breadth, the record, and
-precedent. **They are shown, not multiplied into a score.** Graded on past
-claims, their product did not separate good calls from bad.
+Under the state it says **what followed the same reading before on this
+target**: price's move against its usual h-session move after past cheap or
+rich sessions, how often those gaps narrowed, and how much of the narrowing
+price did rather than fair value. It gives how long the word has held against
+its typical spell, and whether the target leans cheap or rich over its history.
+
+Then six readings, each with its number: mispricing, price-side reversion,
+cross-section agreement, Swayam's breadth, the record, and precedent. **They
+are shown, not multiplied into a score**, and a reading is coloured only by
+its own measured record on this target — green or red when past claims made
+with that reading differed by two standard errors, amber otherwise.
 
 ## Quick Start
 

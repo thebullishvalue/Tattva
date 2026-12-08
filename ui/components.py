@@ -922,6 +922,7 @@ _TABLE_FONTS = ("https://fonts.googleapis.com/css2?"
 from core.semantics import (CLAIM_SIGMA as _CLAIM_SIGMA,  # noqa: E402
                             DEEP_SIGMA as _DEEP_SIGMA, claim_direction as _claim_direction)
 from core.trust import LICENCE_T as _LICENCE_T, is_licensed as _is_licensed  # noqa: E402
+from convergence.intelligence import EVIDENCE_T as _EVIDENCE_T  # noqa: E402
 
 
 def _gate(value: float, lo: float, hi: float) -> float:
@@ -1012,6 +1013,8 @@ def build_hero_verdict(
     horizon_days: int = 10,
     div_window: int | None = None,
     min_precedent_n: int = 8,
+    read: dict | None = None,
+    mask_inferred: bool = False,
 ) -> dict:
     """The verdict: a valuation state, whether a call is licensed, and the evidence.
 
@@ -1019,10 +1022,16 @@ def build_hero_verdict(
     own as-issued record (``convergence.intelligence.call_record``);
     ``class_record`` the pooled record of its asset class
     (``core.trust.class_record``); ``precedent`` the base-rate summary and
-    ``precedent_skill`` the matcher's own walk-forward at the horizon.
+    ``precedent_skill`` the matcher's own walk-forward at the horizon;
+    ``read`` what followed past reads on this target
+    (``convergence.intelligence.read_record``). A reading's tone comes from
+    that measured record, never from its own value: it shows as helping or
+    hurting only when claims made with it differ by ``EVIDENCE_T`` standard
+    errors.
 
     Returns ``{signal, signal_class, direction, valuation, licensed, record,
-    action, headline, limit, evidence, risk, caveat, trust, horizon_days}``.
+    action, headline, followed, context, limit, evidence, risk, caveat, trust,
+    horizon_days}``.
     ``signal`` is BUY / SELL only when the called side of the class record is
     licensed (``core.trust.is_licensed``); otherwise it is the state word.
     Pure data in and out — see tests/test_hero_verdict.py.
@@ -1044,9 +1053,37 @@ def build_hero_verdict(
 
     rows: list[dict] = []
 
-    def _add(name, value, label, detail):
+    def _add(name, value, label, detail, tone=None):
         rows.append({"name": name, "title": GATE_TITLES[name], "value": float(value),
-                     "tone": _tone(float(value)), "label": label, "detail": detail})
+                     "tone": tone or _tone(float(value)), "label": label, "detail": detail})
+
+    rd = read or {}
+
+    def _measured(key: str, bucket: str | None, what: str) -> tuple[float, str, str]:
+        """``(bar, tone, sentence)`` for a reading, from its measured split."""
+        c = rd.get(key)
+        if not c:
+            return 0.5, "neutral", "Not yet graded on this target."
+        w, a = c.get("with") or {}, c.get("against") or {}
+
+        def _part(sd, name):
+            n = int(sd.get("n_claims", 0) or 0)
+            ex, se = _f(sd, "excess_bps"), _f(sd, "se_bps")
+            if not n or ex is None:
+                return f"{name}: no claims"
+            return f"{name}: {n:,} claims, {ex:+.0f}" + (f" ± {se:.0f}" if se is not None else "") + " bps"
+        sentence = (f"Graded on this target ({what}) — {_part(w, 'with')}; {_part(a, 'against')}, "
+                    f"per claim in excess of holding.")
+        td = _f(c, "t_diff")
+        if td is not None:
+            sentence += f" Difference t {td:+.2f}."
+        cur = w if bucket == "with" else a if bucket == "against" else None
+        t_cur = _f(cur, "t") if cur else None
+        if t_cur is None or not dir_:
+            return 0.5, "neutral", sentence
+        tone = ("supports" if t_cur >= _EVIDENCE_T else
+                "against" if t_cur <= -_EVIDENCE_T else "neutral")
+        return _gate(t_cur, -_EVIDENCE_T, _EVIDENCE_T), tone, sentence
 
     # ── 1. Is it mispriced at all? ──────────────────────────────────────
     if fvo is None:
@@ -1055,46 +1092,59 @@ def build_hero_verdict(
     elif dir_ == 0:
         _add("mispricing", _gate(abs(fvo), _CLAIM_SIGMA, _DEEP_SIGMA), "within noise",
              f"{abs(pct):.1f}% {side} fair value, {fvo:+.2f} — inside the normal "
-             f"day-to-day noise of price around fair value (±{_CLAIM_SIGMA:.1f}).")
+             f"day-to-day noise of price around fair value (±{_CLAIM_SIGMA:.1f}).", tone="info")
     else:
         _add("mispricing", _gate(abs(fvo), _CLAIM_SIGMA, _DEEP_SIGMA), f"{abs(fvo):.2f} {verb}",
              f"{abs(pct):.1f}% {side} the level the macro cross-section implies "
-             f"({fvo:+.2f} typical gaps).")
+             f"({fvo:+.2f} typical gaps). The size of a gap is a reading, not a forecast.",
+             tone="info")
 
     # ── 2. Does PRICE close the gap? ────────────────────────────────────
     rev = _f(mula, "mr_prob")
     w_led = (_f(mula, "w_valuation", 0.0) or 0.0) + (_f(mula, "w_full", 0.0) or 0.0)
     kappa, hl = _f(mula, "mula_kappa"), _f(mula, "mula_half_life")
-    drift, dsd = _f(mula, "expected_drift_pct"), _f(mula, "drift_sd_pct")
+    clo = ((rd.get("closure") or {}).get(side_key if dir_ else "all") or {})
+    clo_txt = ""
+    if int(clo.get("n", 0) or 0) and _f(clo, "narrowed_pct") is not None:
+        ps = _f(clo, "price_share")
+        clo_txt = (f" Over the {int(clo['n']):,} past {verb if dir_ else 'claim'} sessions on this target "
+                   f"the gap narrowed within {h} sessions {clo['narrowed_pct']:.0f}% of the time"
+                   + ("; on average it did not close." if ps is None else
+                      f"; price moved away from fair value on average, so fair value did all of the "
+                      f"closing (price share {ps:.0f}%)." if ps < 0 else
+                      f"; price did {ps:.0f}% of that closing and fair value the rest." if ps < 100 else
+                      f"; price did all of the closing (price share {ps:.0f}%).")
+                   )
     if rev is None:
         _add("reversion", 0.5, "no ECM read",
-             "The error-correction layer has not accumulated enough history to read.")
+             "The error-correction layer has not accumulated enough history to read." + clo_txt,
+             tone="neutral")
     else:
-        label = ("price reverts" if rev >= 0.8 else
-                 "price does not revert" if rev < 0.55 else "weak reversion")
+        bucket = "with" if rev >= 0.8 else "against" if rev < 0.55 else None
         bits = []
         if kappa is not None:
             bits.append(f"price-side κ̂ {kappa:+.4f}/d"
                         + (f" (half-life {hl:.0f}d)" if hl is not None and hl < 2000 else ""))
-        bits.append(f"P(price reverts) {rev:.0%}")
+        bits.append(f"P(price-side reversion) {rev:.0%}")
         bits.append(f"valuation-led forecasts carry {w_led:.0%} of predictive weight")
-        if drift is not None:
-            bits.append(f"expected {h}-d move {drift:+.2f}%"
-                        + (f" ± {dsd:.2f}%" if dsd is not None else ""))
-        _add("reversion", _gate(rev, 0.5, 0.9), label, "; ".join(bits) + ".")
+        bar, tone, sent = _measured("reversion", bucket, "P ≥ 80% vs < 55%")
+        _add("reversion", bar, f"P(reverts) {rev:.0%}",
+             "; ".join(bits) + "." + clo_txt + " " + sent, tone=tone)
 
     # ── 3. Does the cross-section agree on the sign? ────────────────────
     xs = _f(mula, "xs_consistency")
     if xs is None:
         _add("cross_section", 0.5, "no cross-section read",
-             "No leave-one-block-out consistency is available for this session.")
+             "No leave-one-block-out consistency is available for this session.", tone="neutral")
     else:
-        _add("cross_section", _gate(xs, 0.3, 0.9),
+        bucket = "with" if xs >= 0.75 else "against" if xs < 0.5 else None
+        bar, tone, sent = _measured("cross_section", bucket, "consistency ≥ 0.75 vs < 0.5")
+        _add("cross_section", bar,
              ("nothing to confirm" if dir_ == 0 else
-              "the world agrees" if xs >= 0.75 else
-              "the world is split" if xs >= 0.5 else "the world disagrees"),
+              "blocks agree" if xs >= 0.75 else
+              "blocks split" if xs >= 0.5 else "blocks disagree"),
              f"With each asset-class block left out in turn, the refits agree on the "
-             f"gap's sign: consistency {xs:.2f}.")
+             f"gap's sign: consistency {xs:.2f}. " + sent, tone=tone)
 
     # ── 4. Do the instrument's own internals lean the same way? ─────────
     if swayam_breadth:
@@ -1102,15 +1152,19 @@ def build_hero_verdict(
         ob_ = float(swayam_breadth.get("overbought_pct", 0.0) or 0.0)
         net = (os_ - ob_) / 100.0
         aligned = net * dir_ if dir_ else abs(net)
-        _add("convergence", _gate(aligned, -0.3, 0.4),
+        bucket = ("with" if aligned > 0.1 else "against" if aligned < -0.1 else None) if dir_ else None
+        bar, tone, sent = _measured("convergence", bucket, "aligned > +10 pts vs < −10 pts")
+        when = swayam_breadth.get("asof")
+        when_txt = f" on {pd.Timestamp(when):%d %b %Y}" if when is not None and pd.notna(when) else ""
+        _add("convergence", bar,
              ("nothing to confirm" if dir_ == 0 else
-              "Swayam confirms" if aligned > 0.1 else
-              "Swayam contradicts" if aligned < -0.1 else "Swayam split"),
-             f"Swayam net breadth {net:+.0%} ({os_:.0f}% of views oversold, "
-             f"{ob_:.0f}% overbought).")
+              "Swayam aligned" if aligned > 0.1 else
+              "Swayam opposed" if aligned < -0.1 else "Swayam split"),
+             f"Swayam net breadth {net:+.0%}{when_txt} ({os_:.0f}% of views oversold, "
+             f"{ob_:.0f}% overbought). " + sent, tone=tone)
     else:
         _add("convergence", 0.5, "no Swayam read",
-             "Swayam produced no breadth for this target's latest session.")
+             "Swayam produced no breadth for the valuation's session.", tone="neutral")
 
     # ── 5. What has this call been worth? ───────────────────────────────
     own = (call or {}).get(side_key) if dir_ else call
@@ -1184,6 +1238,40 @@ def build_hero_verdict(
         else:
             limit = f"There is no graded record of {call_word} claims in {cls_word}, so no call is issued."
 
+    # ── What followed this word before, on this target ─────────────────
+    followed = None
+    own_side = (call or {}).get(side_key) if dir_ else None
+    n_own = int((own_side or {}).get("n_claims", 0) or 0)
+    ex_own, se_own = _f(own_side, "excess_bps"), _f(own_side, "se_bps")
+    if dir_ and n_own and ex_own is not None:
+        rel = ex_own * dir_                          # price's move vs its usual h-session move
+        t_own = _f(own_side, "t")
+        verdict_txt = ("the contrarian read has paid here" if t_own is not None and t_own >= _EVIDENCE_T else
+                       "the contrarian read has lost here" if t_own is not None and t_own <= -_EVIDENCE_T else
+                       "no measurable tendency either way")
+        followed = (f"After the {n_own:,} past {verb} sessions on this target, price moved "
+                    f"{rel:+.0f}" + (f" ± {se_own:.0f}" if se_own is not None else "")
+                    + f" bps against its usual {h}-session move — {verdict_txt}.")
+        if clo_txt:
+            followed += clo_txt.replace(f" Over the {int(clo['n']):,} past {verb} sessions on this target",
+                                        " Over those sessions", 1)
+    elif dir_ == 0 and fvo is not None:
+        followed = "A fair reading carries no claim, so there is nothing to grade after it."
+
+    # ── How long it has held, and how this target usually reads ────────
+    hist = rd.get("history") or {}
+    context = None
+    if fvo is not None and hist.get("state"):
+        run, typ = int(hist.get("run", 0) or 0), _f(hist, "typical")
+        bits = [f"{str(hist['state']).title()} for {run} session{'s' if run != 1 else ''}"
+                + (f" (spells of this word typically last {typ:.0f})" if typ is not None else "")]
+        cp, rp = _f(hist, "cheap_pct"), _f(hist, "rich_pct")
+        if cp is not None and rp is not None:
+            lean = ("rich" if rp > cp + 10 else "cheap" if cp > rp + 10 else None)
+            bits.append(f"over its history this target read cheap on {cp:.0f}% and rich on {rp:.0f}% "
+                        f"of sessions" + (f" — it leans {lean}" if lean else ""))
+        context = "; ".join(bits) + "."
+
     risk = None
     if n_divergences > 0:
         risk = (f"{n_divergences} Mūla/Swayam divergence event"
@@ -1194,6 +1282,10 @@ def build_hero_verdict(
         reason = str((mula or {}).get("withheld_reason") or "withheld")
         caveat = (f"The latest session was not valued ({reason}); every reading above is "
                   f"from the last session that was.")
+    if mask_inferred:
+        caveat = ((caveat + " ") if caveat else "") + (
+            "The data carried no vendor print record, so which quotes were fresh prints was "
+            "inferred; the valuation can differ from one built on the vendor record.")
 
     shown = side_rec if dir_ else class_record
     trust = {"tier": "licensed" if licensed else "unlicensed" if shown else "norecord",
@@ -1208,10 +1300,14 @@ def build_hero_verdict(
         "direction": direction,
         "valuation": {"fvo": fvo, "pct": pct, "verb": verb, "side": side,
                       "state": (mula or {}).get("valuation_state"),
-                      "percentile": _f(mula, "gap_percentile")},
+                      "percentile": _f(mula, "gap_percentile"),
+                      "run": int(hist.get("run", 0) or 0) if hist else None,
+                      "typical": _f(hist, "typical")},
         "licensed": licensed,
         "record": shown,
         "headline": headline,
+        "followed": followed,
+        "context": context,
         "limit": limit,
         "evidence": rows,
         "risk": risk,
@@ -1243,7 +1339,7 @@ def render_hero_card(verdict: dict) -> None:
         f'<div class="hero-gate">'
         f'<span class="hero-gate-name">{html_mod.escape(g["title"])}</span>'
         f'<span class="hero-gate-bar"><i style="width:{max(2, round(g["value"] * 100))}%;'
-        f'background:{"var(--short)" if g["tone"] == "against" else "var(--long)" if g["tone"] == "supports" else "var(--caution)"};">'
+        f'background:{"var(--short)" if g["tone"] == "against" else "var(--long)" if g["tone"] == "supports" else "var(--ink-tertiary)" if g["tone"] == "info" else "var(--caution)"};">'
         f'</i></span>'
         f'<span class="hero-gate-label">{html_mod.escape(g["label"])}</span>'
         f'<span class="hero-gate-detail">{html_mod.escape(g["detail"])}</span>'
@@ -1254,13 +1350,17 @@ def render_hero_card(verdict: dict) -> None:
         f'<div class="hero-risk">{html_mod.escape(t)}</div>'
         for t in (verdict.get("caveat"), verdict.get("risk")) if t
     )
+    extra = "".join(
+        f'<div class="hero-limit">{html_mod.escape(t)}</div>'
+        for t in (verdict.get("followed"), verdict.get("context")) if t
+    )
 
     st.markdown(
         f"""\
 <div class="hero-card {html_mod.escape(verdict["signal_class"])}">
   <div class="hero-top">
     <div class="hero-signal-block">
-      <div class="hero-eyebrow">Tattva &bull; {verdict["horizon_days"]}-session read</div>
+      <div class="hero-eyebrow">Valuation read &bull; graded over {verdict["horizon_days"]} sessions</div>
       <div class="hero-signal">{html_mod.escape(verdict["signal"])}</div>
     </div>
     <div class="hero-conviction-block">
@@ -1271,11 +1371,13 @@ def render_hero_card(verdict: dict) -> None:
     </div>
   </div>
   <div class="hero-headline">{html_mod.escape(verdict["headline"])}</div>
+  {extra}
   <div class="hero-limit">{html_mod.escape(verdict["limit"])}</div>
   <div class="hero-gates">{rows}</div>
   {flags}
-  <div class="hero-foot">Evidence is shown, not multiplied into a score: graded on past claims, \
-these readings did not separate good calls from bad.</div>
+  <div class="hero-foot">The read is where price sits against fair value, not a forecast. Each \
+reading is coloured only by its own measured record on this target: green or red when claims made \
+with it differed by {_EVIDENCE_T:.0f} standard errors, amber otherwise.</div>
 </div>
 """,
         unsafe_allow_html=True,

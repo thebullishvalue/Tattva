@@ -9,6 +9,19 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.5.1] — 2026-12-14 — *Alerts in the family's type and colours*
+### Fixed
+- **An alert reads in the family's type.** Streamlit's alerts (an error, a warning, a note, a success) were
+  given the family's type on their box, sans at the small size, but the message inside is Streamlit markdown,
+  and its wrapper sets Streamlit's own 16px Source Sans between the box and the text, so every message read in
+  Streamlit's type, off the scale. The message now takes the box's type.
+- **An alert shows its kind.** The rules that colour an alert by kind keyed on a `kind` attribute Streamlit
+  does not set (it marks the kind on an inner element), so none of them matched: every alert wore the same
+  neutral edge and fill, and an error read like a success. They key on the inner mark now: an error takes the
+  short colour, a warning the caution colour, a note the system colour, a success the long colour.
+
+---
+
 ## [3.5.0] — 2026-12-08 — *Precedent, read against drift*
 The analog matcher was walked forward on all 28 catalogue targets at every horizon
 (`docs/ENGINE_AUDIT_2026_12.md`, Precedent). The share of analogs that rose is uncalibrated —

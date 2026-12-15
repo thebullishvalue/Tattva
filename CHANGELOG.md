@@ -9,6 +9,14 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.3] — 2026-12-15 — *Periods in month names*
+### Fixed
+- **The IC bars name their periods in months.** Each engine's IC-by-period chart labelled a bar
+  "2016-01 → 2017-10", the one place left that wrote a month as the store keeps it. A bar now reads
+  "Jan 2016 → Oct 2017", and a period inside one year reads "Jan–Dec 2021", in the axis and the hover alike.
+
+---
+
 ## [3.7.2] — 2026-12-15 — *The archive in the family's words*
 ### Fixed
 - **The archive's notices write a day as every other notice does.** "Live pull failed — serving the archive"

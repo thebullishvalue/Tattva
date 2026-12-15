@@ -187,3 +187,14 @@ def test_swayam_reading_names_its_session():
     v = _v(swayam_breadth={"oversold_pct": 60, "overbought_pct": 10,
                            "asof": pd.Timestamp("2026-11-30")})
     assert "30 Nov 2026" in {g["name"]: g for g in v["evidence"]}["convergence"]["detail"]
+
+
+def test_an_edge_period_is_written_in_month_names():
+    """The IC bars name their periods as the family writes a month, not "2016-01 → 2017-10"."""
+    import pandas as pd
+    from ui.components import _period_span
+    assert _period_span(pd.Timestamp("2016-01-04"), pd.Timestamp("2017-10-31")) == "Jan 2016 → Oct 2017"
+    assert _period_span("2021-01-04", "2021-12-31") == "Jan–Dec 2021"
+    assert _period_span("2021-03-01", "2021-03-31") == "Mar 2021"
+    assert _period_span("2021-03-01", "2022-02-28", two_lines=True) == "Mar 2021<br>→ Feb 2022"
+    assert _period_span("", None) == " → None"          # not dates: as they came, never an error

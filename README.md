@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.6.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.7.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -80,7 +80,9 @@ Nothing about the model is user-configurable, by design.
 
 To keep the panel and a ledger of every Read across restarts (Streamlit Cloud
 starts each wake on a fresh disk), name a private repository under `[storage]`
-in the app's secrets; see [Keeping the data](docs/GUIDE.md#keeping-the-data).
+in the app's secrets; see [Keeping the data](docs/GUIDE.md#keeping-the-data). A scheduled
+closing run (`.github/workflows/closing.yml`) keeps every catalogue target's Read
+there once a session, after every market has closed.
 
 ## The Record
 
@@ -135,7 +137,8 @@ and a higher bar.
 ```
 app.py              Streamlit shell: rail, session caching, pages
 pipeline/           prep (one target's panel), run (every phase, no Streamlit),
-                    scan (the universe), freshness, ledger (the Read, as shown)
+                    scan (the universe), freshness, verdict (the Read, assembled),
+                    ledger (the Read, as issued), closing (the nightly run)
 core/               config, semantics, trust, logging
 data/               yfinance fetchers, cache, circuit breakers, calendars, sheets,
                     the store (the panel's prints in a private repository)

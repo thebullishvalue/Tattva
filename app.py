@@ -73,7 +73,6 @@ from ui.theme import inject_css, VERSION, PRODUCT_NAME, COMPANY, progress_bar
 from ui.tabs.tab_convergence import render_convergence_tab
 from ui.components import (
     render_header,
-    build_hero_verdict,
     ordinal_percentile,
     render_hero_card,
     render_control_hint,
@@ -108,7 +107,7 @@ from pipeline.prep import PrepError, config_for, fetch_window, log_report, prepa
 from pipeline.freshness import freshness
 from pipeline.run import run_prepared
 from pipeline import ledger
-from core.trust import class_record
+from pipeline.verdict import breadth_at, compute_verdict, mula_asof, swayam_asof
 
 # ── Logger & Config ──────────────────────────────────────────────────────────
 from core.logger_config import console, capture_library_output, route_logging
@@ -282,28 +281,8 @@ def _render_landing_page() -> None:
     render_outcome_grid(_OUTPUTS)
 
 
-def _swayam_asof(sw: pd.DataFrame | None, asof) -> pd.Series | None:
-    """Swayam's row for the valuation's session — never a later or positional one.
-
-    The verdict reads both engines on ONE session: Mūla's published row. When
-    Mūla withholds the newest session, Swayam's newest row would otherwise be a
-    different day from the valuation it is set beside.
-    """
-    if sw is None or sw.empty:
-        return None
-    if asof is None or pd.isna(asof):
-        return sw.iloc[-1]
-    ix = pd.DatetimeIndex(pd.to_datetime(sw.index, errors="coerce")).normalize()
-    hit = np.flatnonzero(ix <= pd.Timestamp(asof).normalize())
-    return sw.iloc[hit[-1]] if len(hit) else None
-
-
-def _mula_asof(signal: dict, prep) -> pd.Timestamp | None:
-    r = (signal or {}).get("published_row")
-    try:
-        return pd.Timestamp(prep.calendar[int(r)]) if r is not None else None
-    except (IndexError, TypeError, ValueError):
-        return None
+_swayam_asof = swayam_asof
+_mula_asof = mula_asof
 
 
 def configure_data_home() -> None:
@@ -331,10 +310,7 @@ def _record_read(verdict: dict, signal: dict, target: str, prep) -> None:
         if asof is None:
             return
         price = (signal or {}).get("actual")
-        last = _swayam_asof(st.session_state.get("swayam_daily"), asof)
-        breadth = ({"oversold_pct": float(last.get("Oversold_Pct", float("nan"))),
-                    "overbought_pct": float(last.get("Overbought_Pct", float("nan")))}
-                   if last is not None else None)
+        breadth = breadth_at(st.session_state.get("swayam_daily"), asof)
         attrs = getattr(st.session_state.get("data"), "attrs", None) or {}
         row = ledger.read_row(verdict=verdict, target=target, ticker=prep.report.get("ticker"),
                               asof=asof, price=price, panel=attrs.get("panel_fingerprint"),
@@ -346,30 +322,17 @@ def _record_read(verdict: dict, signal: dict, target: str, prep) -> None:
 
 
 def _compute_hero_verdict(signal: dict, target: str, horizon: int, prep=None) -> dict:
-    """Gather the run's readings and build the verdict. Pure assembly.
+    """Gather the run's readings and build the verdict (``pipeline.verdict``).
 
-    All interpretation lives in ``ui.components.build_hero_verdict``. Computed
-    once per rerun, so every page's command bar reads the object Overview renders.
+    Computed once per rerun, so every page's command bar reads the object
+    Overview renders; the closing run builds its Read with the same function.
     """
-    from analytics.analogs import MIN_EFFECTIVE_N
-    _asof = _mula_asof(signal, prep) if prep is not None else None
-    _last = _swayam_asof(st.session_state.get("swayam_daily"), _asof)
-    swayam_breadth = None
-    if _last is not None:
-        swayam_breadth = {"oversold_pct": float(_last.get("Oversold_Pct", 0.0)),
-                          "overbought_pct": float(_last.get("Overbought_Pct", 0.0)),
-                          "asof": _last.name}
-    return build_hero_verdict(
-        mula=signal,
-        swayam_breadth=swayam_breadth,
-        call=(st.session_state.get("edges") or {}).get("call"),
-        class_record=class_record(target),
-        precedent=st.session_state.get("precedent_summary"),
+    return compute_verdict(
+        signal=signal, target=target, horizon=horizon, prep=prep,
+        swayam_daily=st.session_state.get("swayam_daily"),
+        edges=st.session_state.get("edges"),
+        precedent_summary=st.session_state.get("precedent_summary"),
         precedent_skill=st.session_state.get("precedent_skill"),
-        horizon_days=int(horizon),
-        min_precedent_n=MIN_EFFECTIVE_N,
-        read=(st.session_state.get("edges") or {}).get("read"),
-        mask_inferred=bool(prep is not None and prep.report.get("print_mask") == "inferred"),
     )
 
 

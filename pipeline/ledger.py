@@ -8,13 +8,21 @@ and the wrong record of the app: after any change to an engine it shows what
 the new code would have said. The ledger is the other record — the Read the
 Overview showed for a session, written when it was shown and never rebuilt.
 
-One row per (session, catalogue target): the latest Read issued while that
-session was the newest the app had. A Read issued after the close is the
-session's closing Read; one issued during the session is replaced by any later
-Read of the same session, and by nothing once a newer session exists (the app
-only ever issues a Read for its newest session). A Read is written only from a
-live or cached pull, never from a stale snapshot or the archive alone, and a
-rerun that would write the same Read again writes nothing.
+One row per (session, catalogue target), written by one of two issuers:
+
+  * ``close`` — the scheduled closing run (``pipeline/closing.py``), every
+    catalogue target after every market has closed. This is the record: one
+    comparable Read per target per session, taken at the same moment, whether
+    or not anyone opened the app. It outranks any Read the app showed for the
+    same session.
+  * ``app`` — a Read the Overview showed, kept until the closing run writes
+    that session: the latest one shown while the session was the newest the
+    app had, and nothing once a newer session exists (the app only ever issues
+    a Read for its newest session).
+
+A Read is written only from a live or cached pull, never from a stale snapshot
+or the archive alone, and a Read that would write the same row again writes
+nothing.
 
 It lives in the data repository beside the panel (``data/store.py``, kind
 ``reads``). Without a repository, nothing is kept.
@@ -51,8 +59,9 @@ def _num(v) -> float:
 
 def read_row(*, verdict: dict, target: str, ticker: str | None, asof, price,
              panel: str | None, swayam_breadth: dict | None = None,
-             precedent: dict | None = None, issued_at: pd.Timestamp | None = None) -> dict:
-    """One ledger row from the verdict the Overview rendered. Pure."""
+             precedent: dict | None = None, issued_at: pd.Timestamp | None = None,
+             issued_by: str = "app", note: str | None = None) -> dict:
+    """One ledger row from the verdict the Overview rendered (or would have). Pure."""
     v = verdict or {}
     val = v.get("valuation") or {}
     sw = swayam_breadth or {}
@@ -78,6 +87,8 @@ def read_row(*, verdict: dict, target: str, ticker: str | None, asof, price,
         "overbought_pct": _num(sw.get("overbought_pct")),
         "precedent_pos": _num(pr.get("positive_pct")) if usable else float("nan"),
         "precedent_base": _num(pr.get("base_positive_pct")) if usable else float("nan"),
+        "issued_by": issued_by,
+        "note": note,
     }
 
 
@@ -120,15 +131,41 @@ def record(row: dict, source: str | None) -> bool:
         with _seen_lock:
             _seen.pop(key, None)        # unreachable: try again on a later rerun
         return False
+    closing = row.get("issued_by") == "close"
     if len(held):
         newer = held[(held["target"] == row["target"]) & (held["date"] > row["date"])]
-        if len(newer):
+        if len(newer) and not closing:
             return False                # a newer session's Read is kept: this one is no longer the newest
         prior = held[(held["target"] == row["target"]) & (held["date"] == row["date"])]
+        if len(prior) and not closing and prior.iloc[-1].get("issued_by") == "close":
+            return False                # the closing Read of this session is the record
         if len(prior) and _same(store._tidy_reads(pd.DataFrame([row])).iloc[0].to_dict(),
                                 prior.iloc[-1].to_dict()):
             return False
     return bool(store.save("reads", pd.DataFrame([row])))
+
+
+def record_closing(rows: list[dict], source: str | None) -> list[str]:
+    """Keep the closing run's Reads in one save. Returns the months uploaded.
+
+    A closing Read replaces the app's Read of the same session and an earlier
+    closing Read of it, and is skipped when the same closing Read is already
+    kept (a re-run of the same night).
+    """
+    if store.store() is None:
+        return []
+    rows = [r for r in rows if r.get("issued_by") == "close" and should_record(r, source)]
+    held = store.archived("reads")
+    if held is None or not rows:
+        return []
+    new = []
+    for r in rows:
+        prior = held[(held["target"] == r["target"]) & (held["date"] == pd.Timestamp(r["date"]))]
+        if len(prior) and _same(store._tidy_reads(pd.DataFrame([r])).iloc[0].to_dict(),
+                                prior.iloc[-1].to_dict()):
+            continue
+        new.append(r)
+    return store.save("reads", pd.DataFrame(new), background=False) if new else []
 
 
 def history(target: str) -> pd.DataFrame:

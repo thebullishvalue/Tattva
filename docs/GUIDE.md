@@ -161,6 +161,27 @@ How a run uses it:
 - **If the repository cannot be reached**, the run is the live build and nothing
   is saved until it answers again; the System page says so.
 
+**The closing run.** Left to the app, the ledger would hold only the Reads
+someone opened, at whatever moment they opened them: rows chosen by attention
+and timed by chance cannot be graded. So a scheduled job
+(`.github/workflows/closing.yml`, running `python -m pipeline.closing`) reads
+every catalogue target once a session at 04:01 IST (22:31 UTC), Monday to
+Friday, after the US futures settle and before Asia opens. It builds the panel,
+runs each target through the same engines and the same verdict the Overview
+uses (`pipeline/verdict.py`), keeps the 28 Reads in one commit as the
+session's closing Reads (`issued_by = "close"`), and saves the panel's settled
+sessions. A closing Read is the session's record: it replaces the app's Read of
+that session, and no later app Read replaces it. A session the closing run has
+not reached keeps the last Read the app showed (`issued_by = "app"`). Crypto
+never closes; its closing Read is taken about 22.5 hours into the UTC day's bar,
+and the row's `note` says so. A run takes about twelve minutes (about 22
+seconds a target); a re-run of the same night writes nothing new.
+
+It needs one repository secret in Tattva, `TATTVA_STORE_TOKEN`, holding the same
+token as the app's `[storage] github_token` (Settings → Secrets and variables →
+Actions). The Actions tab shows each night's run and lets you start one by hand
+(Run workflow).
+
 On today's data the merged panel is the live build exactly: the same columns in
 the same order, the same values on every settled session, the same panel
 fingerprint. The one difference is four print-mask cells: two India bond series

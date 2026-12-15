@@ -315,11 +315,15 @@ def _render_data_home(target: str, signal: dict) -> None:
                      "Read": r.get("signal") or "", "State": r.get("state") or "",
                      "Oscillator": r.get("fvo"), "Price": px, "Since %": since,
                      "Licensed": "yes" if bool(r.get("licensed")) else "",
+                     "By": "closing run" if r.get("issued_by") == "close" else "app",
                      "Version": r.get("version") or "", "Issued": f"{issued:%d %b %H:%M} IST"})
     render_table_panel(pd.DataFrame(rows), "system-ledger", "The Read, As It Was Shown",
                        units="kept in the ledger, newest first", windowed=False, label_col="Session",
                        max_height=360, col_precision={"Oscillator": 2, "Price": 2, "Since %": 1})
+    n_close = int((kept["issued_by"] == "close").sum()) if "issued_by" in kept else 0
     render_note(f"{len(kept):,} Read{'s' if len(kept) != 1 else ''} kept for {target} since "
-                f"{pd.Timestamp(kept['date'].min()):%d %b %Y}. Each is the last Read shown while its "
-                f"session was the newest, written when it was shown and never rebuilt: unlike the "
-                f"record above, it does not change when the engines do.")
+                f"{pd.Timestamp(kept['date'].min()):%d %b %Y}, {n_close:,} of them by the closing run. "
+                f"The closing run reads every catalogue target once a session, after every market has "
+                f"closed (04:01 IST), and its Read is the session's record; a session it has not reached "
+                f"keeps the last Read the app showed. Written when issued and never rebuilt: unlike the "
+                f"record above, the ledger does not change when the engines do.")

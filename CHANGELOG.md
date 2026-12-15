@@ -9,6 +9,28 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.0] — 2026-12-15 — *The closing run*
+### Added
+- **Every catalogue target's Read, kept once a session after the close** (`pipeline/closing.py`,
+  `.github/workflows/closing.yml`). In its first hour the ledger held 5 of the 28 targets, at the moments they
+  happened to be opened, one of them (Dollar Index, 19:05 IST) taken mid-session: rows chosen by attention and
+  timed by chance cannot be graded. A scheduled job now runs at 04:01 IST (22:31 UTC), Monday to Friday,
+  after the US futures settle and before Asia opens. It builds the panel, runs each target through the same
+  engines and the same verdict as the Overview, keeps the 28 Reads in one commit and saves the panel's settled
+  sessions. It needs one repository secret, `TATTVA_STORE_TOKEN` (the app's token). Run by hand from the
+  Actions tab at any time; a re-run of the same night writes nothing.
+- **A Read says who wrote it** (`issued_by`: `close` or `app`). The closing Read is the session's record: it
+  replaces the app's Read of that session, and no later app Read replaces it. A session the closing run has
+  not reached keeps the last Read the app showed. Rows written by 3.6.0 count as the app's. Crypto never
+  closes; its closing Read is taken about 22.5 hours into the UTC day's bar and its `note` says so.
+- **The System page** marks each kept Read as the closing run's or the app's, and counts the closing ones.
+### Changed
+- **The Read is assembled in one place** (`pipeline/verdict.py`): the app's verdict and the closing run's are
+  the same function on the same run products, so the Read kept at night is the Read the Overview would have
+  shown for that panel. `app.py` keeps its old names (`_swayam_asof`, `_mula_asof`) as aliases.
+
+---
+
 ## [3.6.0] — 2026-12-15 — *The data kept across restarts*
 ### Added
 - **The panel can live in a private repository** (`data/store.py`), as Vyāpti keeps NSE's archive. Streamlit

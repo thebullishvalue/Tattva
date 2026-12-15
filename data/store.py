@@ -21,8 +21,8 @@ So, as Vyāpti keeps NSE's archive and Nivesa its book, the repository holds:
   * ``<path>/panel/YYYY-MM.parquet`` — the model matrix's settled PRINTS (a
     cell is a value the source printed that session; NaN where it printed
     nothing, so a fill is never stored as a print), one file per month.
-  * ``<path>/reads/YYYY-MM.parquet`` — one row per (session, target): the Read
-    the app showed for that session.
+  * ``<path>/reads/YYYY-MM.parquet`` — one row per (session, target): the
+    closing run's Read of that session, or else the last Read the app showed.
 
 Mechanics:
 
@@ -38,7 +38,7 @@ Mechanics:
     kind's own rule and the merge is uploaded. **Nothing stored is replaced by
     less**: a stored print is never overwritten (a value once published is not
     revised); a Read for a session is replaced only by a later Read of the
-    same session.
+    same session, and a closing Read only by a later closing Read.
 
 Without settings (no repository or token) nothing here runs: the app behaves
 exactly as it did. Nothing here imports Streamlit; ``app.py`` reads the
@@ -191,7 +191,13 @@ READ_COLUMNS = (
     "date", "target", "ticker", "issued_at", "version", "panel", "price",
     "fvo", "pct", "state", "direction", "signal", "licensed", "action",
     "horizon", "oversold_pct", "overbought_pct", "precedent_pos", "precedent_base",
+    "issued_by", "note",
 )
+
+#: Who wrote a Read, and which outranks which for the same session: the
+#: scheduled closing run (``pipeline/closing.py``) over a Read shown in the app.
+#: A row written before 3.7.0 carries no ``issued_by`` and counts as the app's.
+ISSUERS = {"app": 0, "close": 1}
 
 
 def _tidy_reads(frame: pd.DataFrame) -> pd.DataFrame:
@@ -203,19 +209,23 @@ def _tidy_reads(frame: pd.DataFrame) -> pd.DataFrame:
     out = out[list(READ_COLUMNS)]
     out["date"] = pd.to_datetime(out["date"]).dt.normalize().astype("datetime64[ns]")
     out["issued_at"] = pd.to_datetime(out["issued_at"], utc=True)
-    for c in ("target", "ticker", "version", "panel", "state", "direction", "signal", "action"):
+    out["issued_by"] = out["issued_by"].where(out["issued_by"].isin(list(ISSUERS)), "app")
+    for c in ("target", "ticker", "version", "panel", "state", "direction", "signal", "action",
+              "issued_by", "note"):
         out[c] = out[c].astype(object).where(out[c].notna(), None)
     for c in ("price", "fvo", "pct", "oversold_pct", "overbought_pct", "precedent_pos",
               "precedent_base", "horizon"):
         out[c] = pd.to_numeric(out[c], errors="coerce").astype("float64")
     out["licensed"] = out["licensed"].fillna(False).astype(bool)
-    out = out.sort_values(["date", "target", "issued_at"])
-    out = out.drop_duplicates(subset=["date", "target"], keep="last")
+    # One Read per (session, target): the closing run's over the app's, then the latest.
+    rank = out["issued_by"].map(ISSUERS)
+    out = (out.assign(_rank=rank).sort_values(["date", "target", "_rank", "issued_at"])
+           .drop_duplicates(subset=["date", "target"], keep="last").drop(columns="_rank"))
     return out.reset_index(drop=True)
 
 
 def _combine_reads(stored: pd.DataFrame, ours: pd.DataFrame) -> pd.DataFrame:
-    """One Read per (session, target): the latest one issued for that session."""
+    """One Read per (session, target): the closing run's if there is one, else the latest."""
     if stored is None or stored.empty:
         return _tidy_reads(ours)
     return _tidy_reads(pd.concat([_tidy_reads(stored), _tidy_reads(ours)], ignore_index=True))

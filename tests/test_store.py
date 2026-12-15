@@ -261,3 +261,38 @@ def test_the_data_home_note_says_where_and_what():
                                      "reads": {"rows": 1}}})
     assert "144 months" in note and "1 Read in" in note and "13:30 IST" in note
     assert "failed" in data_home_note({"kept": True, "repo": "o/r", "path": "a", "error": "GitHub answered 403"})
+
+
+# ── The closing run's Reads ─────────────────────────────────────────────────
+
+def test_a_closing_read_outranks_the_apps_read_of_the_session(gh, monkeypatch):
+    monkeypatch.setattr(ledger, "_seen", {})
+    assert ledger.record(_row(issued="2026-12-15T13:00:00Z"), "live")
+    store.wait()
+    close = _row(price=99.0, issued="2026-12-15T22:31:00Z")
+    close["issued_by"] = "close"
+    assert ledger.record_closing([close], "live") == ["2026-12"]
+    # A later app Read of the same session does not replace the closing one.
+    assert not ledger.record(_row(price=98.0, issued="2026-12-15T23:00:00Z"), "live")
+    later_app = store.KINDS["reads"].combine(store.archived("reads"),
+                                            pd.DataFrame([_row(price=98.0, issued="2026-12-15T23:00:00Z")]))
+    assert later_app["price"].iloc[0] == 99.0 and later_app["issued_by"].iloc[0] == "close"
+    _restart(gh)
+    kept = ledger.history("Gold")
+    assert len(kept) == 1 and kept["issued_by"].iloc[0] == "close" and kept["price"].iloc[0] == 99.0
+
+
+def test_a_rerun_of_the_same_night_writes_nothing(gh):
+    close = _row(issued="2026-12-15T22:31:00Z")
+    close["issued_by"] = "close"
+    assert ledger.record_closing([close], "live") == ["2026-12"]
+    again = dict(close, issued_at=pd.Timestamp("2026-12-15T23:40:00Z"))
+    assert ledger.record_closing([again], "live") == []
+    assert ledger.record_closing([close], "stale-snapshot") == []
+
+
+def test_a_row_from_before_the_closing_run_counts_as_the_apps():
+    old = _row()
+    del old["issued_by"], old["note"]
+    tidy = store.KINDS["reads"].tidy(pd.DataFrame([old]))
+    assert tidy["issued_by"].iloc[0] == "app"

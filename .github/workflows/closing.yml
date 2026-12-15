@@ -1,0 +1,56 @@
+# The closing run (pipeline/closing.py): every catalogue target's Read, kept in
+# the ledger once a session, after every market has closed.
+#
+# 22:31 UTC (04:01 IST), Monday to Friday: after the US futures settle and
+# before Asia opens, so each Read is of a finished session. GitHub can start a
+# scheduled job late at busy times; there is about ninety minutes before Tokyo
+# opens. Run it by hand from the Actions tab (Run workflow) at any time: a
+# re-run of the same night writes nothing new.
+#
+# Needs one repository secret, TATTVA_STORE_TOKEN: the fine-grained token the
+# app uses (tattva-data only, Contents: Read and write).
+
+name: Closing run
+
+on:
+  schedule:
+    - cron: "31 22 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: closing-run
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TATTVA_STORE_REPO: thebullishvalue/tattva-data
+      TATTVA_STORE_TOKEN: ${{ secrets.TATTVA_STORE_TOKEN }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      # Numba's compiled kernels and the archive's local mirror: a warm cache
+      # saves the compile and the archive's download, nothing more. Every run
+      # still reads the repository's file list, so a stale cache is harmless.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/tattva
+          key: tattva-cache-${{ github.run_id }}
+          restore-keys: tattva-cache-
+
+      - name: Keep every target's closing Read
+        run: python -m pipeline.closing

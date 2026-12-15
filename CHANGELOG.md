@@ -9,6 +9,24 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.2] — 2026-12-15 — *The archive in the family's words*
+### Fixed
+- **The archive's notices write a day as every other notice does.** "Live pull failed — serving the archive"
+  said "through 2026-12-12" and "Predictors carried from the archive" listed "(last print 2026-12-11)", as
+  did the rate-limit notice's "(as of …)", while the rest of the app writes "12 Dec 2026". The stored ISO date
+  is now written as a day.
+- **Counts agree with their nouns.** The rate-limit, carried and revised-print notices wrote "predictor(s)
+  were" and "print(s)"; they now read "1 predictor was … Its history … returns it" or "3 predictors were …
+  Their history … returns them", and "1 settled print now reads" or "4 settled prints now read". Counts take
+  the thousands separator, and the revised-print list says "+N more" past five, as the other two do.
+- **The System page's kept-data note names months as the page does.** It said "the panel, 2025-11 to
+  2026-12" (and "2026-12 to 2026-12" for a single month); it now says "Nov 2025 to Dec 2026", or "Dec 2026"
+  alone.
+- **The ledger table tints its signed columns.** "The Read, As It Was Shown" printed Oscillator and Since %
+  in the plain ink; they now take emerald and rose by sign, as the Data page's Gap % and Oscillator σ do.
+
+---
+
 ## [3.7.1] — 2026-12-15 — *The closing run kept running*
 ### Added
 - **The workflow keeps itself scheduled.** GitHub disables a public repository's scheduled workflows after 60

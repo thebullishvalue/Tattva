@@ -263,6 +263,30 @@ def test_the_data_home_note_says_where_and_what():
     assert "failed" in data_home_note({"kept": True, "repo": "o/r", "path": "a", "error": "GitHub answered 403"})
 
 
+def test_the_archive_writes_its_months_days_and_counts_in_words():
+    from core.config import ALL_TARGETS
+    from pipeline.freshness import freshness
+    from pipeline.prep import DATE_COL
+    from ui.tabs.tab_diagnostics import data_home_note
+    kept = {"kept": True, "repo": "o/tattva-data", "path": "archive", "error": None,
+            "kinds": {"panel": {"months": 144, "first": "2015-01", "last": "2026-12"}, "reads": {"rows": 2}}}
+    note = data_home_note(kept)
+    assert "Jan 2015 to Dec 2026" in note and "2015-01" not in note
+    one = data_home_note({**kept, "kinds": {"panel": {"months": 1, "first": "2026-12", "last": "2026-12"},
+                                            "reads": {"rows": 1}}})
+    assert "1 month of the panel, Dec 2026," in one
+    target = next(iter(ALL_TARGETS))
+    days = pd.bdate_range(end="2026-12-14", periods=10)
+    df = pd.DataFrame({DATE_COL: days.strftime("%d-%m-%Y"), target: range(100, 110)})
+    df.attrs = {"source": "archive", "archive": {"through": "2026-12-12", "carried": {"US10Y": "2026-12-11"},
+                                                 "revisions": {"BRENT": 3, "DXY": 1}}}
+    _, notes = freshness(df, target, today=pd.Timestamp("2026-12-15").date())
+    body = " ".join(n["body"] for n in notes)
+    assert "through 12 Dec 2026" in body and "(last print 11 Dec 2026)" in body and "2026-12-1" not in body
+    assert "1 predictor was missing" in body and "Its history" in body and "returns it fills" in body
+    assert "4 settled prints now read differently" in body and "(s)" not in body
+
+
 # ── The closing run's Reads ─────────────────────────────────────────────────
 
 def test_a_closing_read_outranks_the_apps_read_of_the_session(gh, monkeypatch):

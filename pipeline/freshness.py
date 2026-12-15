@@ -19,6 +19,19 @@ from data.calendars import is_session, session_mask, trading_days_behind
 
 from .prep import DATE_COL
 
+def _day(v) -> str:
+    """A stored ISO date as the notices write a day ("10 Dec 2026"); anything else as it came."""
+    try:
+        return pd.Timestamp(v).strftime("%d %b %Y")
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _n(count: int, one: str, many: str) -> str:
+    """``count`` and the noun that agrees with it: "1 predictor", "2 predictors"."""
+    return f"{count:,} {one if count == 1 else many}"
+
+
 #: Friendly column name → ticker, for resolving each column to its exchange.
 _COLUMN_TICKERS = {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF, **INDEX_TARGETS_MAP}
 
@@ -84,7 +97,7 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                 _stale_backfills = (df.attrs or {}).get("stale_backfills") or {}
                 if _stale_backfills:
                     _sb_items = sorted(_stale_backfills.items(), key=lambda kv: kv[1])
-                    _sb_preview = ", ".join(f"{k} (as of {v})" for k, v in _sb_items[:5])
+                    _sb_preview = ", ".join(f"{k} (as of {_day(v)})" for k, v in _sb_items[:5])
                     _sb_more = f" +{len(_sb_items) - 5} more" if len(_sb_items) > 5 else ""
                     _notice(
                         # WARNING, not info: a snapshot-reconstructed column is
@@ -92,7 +105,7 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         # a DIFFERENT SERIES from a live pull, not a staler one —
                         # and every published date can move with it.
                         "warning", "Predictors carried from snapshot — history differs",
-                        f"{len(_sb_items)} predictor(s) were rate-limited this fetch and refilled "
+                        f"{_n(len(_sb_items), 'predictor was', 'predictors were')} rate-limited this fetch and refilled "
                         f"from a prior cached snapshot: {_sb_preview}{_sb_more}. A rebuilt column "
                         f"is not merely staler than a live one — it is a different series, so "
                         f"this run's published history may differ from a run that fetched "
@@ -106,30 +119,34 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                     _notice(
                         "warning", "Live pull failed — serving the archive",
                         f"The price source returned nothing this fetch, so the panel is the archive's "
-                        f"settled sessions only, through {_arch.get('through') or 'its last save'}. "
+                        f"settled sessions only, through {_day(_arch['through']) if _arch.get('through') else 'its last save'}. "
                         f"The newest session is missing until a live pull succeeds; use Refresh data "
                         f"in the rail once the source recovers.",
                     )
                 _carried = _arch.get("carried") or {}
                 if _carried:
                     _c_items = sorted(_carried.items(), key=lambda kv: kv[1])
-                    _c_preview = ", ".join(f"{k} (last print {v})" for k, v in _c_items[:5])
+                    _c_preview = ", ".join(f"{k} (last print {_day(v)})" for k, v in _c_items[:5])
                     _c_more = f" +{len(_c_items) - 5} more" if len(_c_items) > 5 else ""
+                    _one = len(_c_items) == 1
                     _notice(
                         "info", "Predictors carried from the archive",
-                        f"{len(_c_items)} predictor(s) were missing from this pull and are carried from "
-                        f"the archive: {_c_preview}{_c_more}. Their history is the stored prints, "
-                        f"unchanged; only the sessions since the last print are carried forward, "
-                        f"and the next pull that returns them fills those in.",
+                        f"{_n(len(_c_items), 'predictor was', 'predictors were')} missing from this pull "
+                        f"and {'is' if _one else 'are'} carried from the archive: {_c_preview}{_c_more}. "
+                        f"{'Its' if _one else 'Their'} history is the stored prints, unchanged; only the "
+                        f"sessions since the last print are carried forward, and the next pull that "
+                        f"returns {'it' if _one else 'them'} fills those in.",
                     )
                 _rev = _arch.get("revisions") or {}
                 if _rev:
                     _r_items = sorted(_rev.items(), key=lambda kv: -kv[1])
-                    _r_preview = ", ".join(f"{k} ({n})" for k, n in _r_items[:5])
+                    _r_preview = ", ".join(f"{k} ({n:,})" for k, n in _r_items[:5])
+                    _r_more = f" +{len(_r_items) - 5} more" if len(_r_items) > 5 else ""
                     _notice(
                         "info", "The source revised stored prints",
-                        f"{sum(_rev.values())} settled print(s) now read differently at the source: "
-                        f"{_r_preview}. The archive keeps the values first published, so past readings "
+                        f"{_n(sum(_rev.values()), 'settled print now reads', 'settled prints now read')} "
+                        f"differently at the source: {_r_preview}{_r_more}. The archive keeps the values "
+                        f"first published, so past readings "
                         f"do not move; the source's revision is not used.",
                     )
 

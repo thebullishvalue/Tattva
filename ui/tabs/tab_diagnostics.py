@@ -282,7 +282,15 @@ def data_home_note(state: dict) -> str:
     kinds = state.get("kinds") or {}
     panel, reads = kinds.get("panel") or {}, kinds.get("reads") or {}
     n = int(panel.get("months") or 0)
-    held = (f"{n} month{'s' if n != 1 else ''} of the panel, {panel.get('first')} to {panel.get('last')}"
+
+    def _month(v) -> str:                     # the store names a month "2026-12"; the page, "Dec 2026"
+        try:
+            return pd.Period(str(v), freq="M").strftime("%b %Y")
+        except (TypeError, ValueError):
+            return str(v)
+    first, last = _month(panel.get("first")), _month(panel.get("last"))
+    span = first if first == last else f"{first} to {last}"
+    held = (f"{n:,} month{'s' if n != 1 else ''} of the panel, {span}"
             if n else "no panel months yet (the first save is on its way)")
     r = int(reads.get("rows") or 0)
     led = f"{r:,} Read{'s' if r != 1 else ''} in the ledger" if r else "no Reads in the ledger yet"
@@ -326,7 +334,8 @@ def _render_data_home(target: str, signal: dict) -> None:
                      "Version": r.get("version") or "", "Issued": f"{issued:%d %b %H:%M} IST"})
     render_table_panel(pd.DataFrame(rows), "system-ledger", "The Read, As It Was Shown",
                        units="kept in the ledger, newest first", windowed=False, label_col="Session",
-                       max_height=360, col_precision={"Oscillator": 2, "Price": 2, "Since %": 1})
+                       max_height=360, col_precision={"Oscillator": 2, "Price": 2, "Since %": 1},
+                       sign_color_cols={"Oscillator", "Since %"})
     n_close = int((kept["issued_by"] == "close").sum()) if "issued_by" in kept else 0
     render_note(f"{len(kept):,} Read{'s' if len(kept) != 1 else ''} kept for {target} since "
                 f"{pd.Timestamp(kept['date'].min()):%d %b %Y}, {n_close:,} of them by the closing run. "

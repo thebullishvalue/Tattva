@@ -99,6 +99,7 @@ from ui.tabs.tab_universe import render_universe_tab
 # ── Data ─────────────────────────────────────────────────────────────────────
 from data.fetcher import fetch_ohlcv, fetch_commodity_dataset, fetch_stock_target_series, is_yfinance_ticker
 from data.universe import resolve_stock_symbol
+from data import store as data_store
 
 # ── Pipeline ─────────────────────────────────────────────────────────────────
 from engines.mula import FairValueEngine
@@ -106,6 +107,7 @@ from core.config import EPOCH
 from pipeline.prep import PrepError, config_for, fetch_window, log_report, prepare
 from pipeline.freshness import freshness
 from pipeline.run import run_prepared
+from pipeline import ledger
 from core.trust import class_record
 
 # ── Logger & Config ──────────────────────────────────────────────────────────
@@ -302,6 +304,45 @@ def _mula_asof(signal: dict, prep) -> pd.Timestamp | None:
         return pd.Timestamp(prep.calendar[int(r)]) if r is not None else None
     except (IndexError, TypeError, ValueError):
         return None
+
+
+def configure_data_home() -> None:
+    """Keep the panel and the ledger in a private repository when the app's secrets name one:
+    ``[storage] github_repo``, ``github_token``, optional ``path`` and ``branch`` (as Vyāpti keeps
+    NSE's archive). Without them, or the ``TATTVA_STORE_*`` environment, nothing is kept and every
+    fetch is the live build, as before."""
+    try:
+        sec = dict(st.secrets.get("storage", {}))
+    except Exception:  # noqa: BLE001 - no secrets file is the ordinary local case
+        sec = {}
+    data_store.configure(repo=sec.get("github_repo"), token=sec.get("github_token"),
+                         path=sec.get("path"), branch=sec.get("branch"))
+
+
+configure_data_home()
+
+
+def _record_read(verdict: dict, signal: dict, target: str, prep) -> None:
+    """Keep the Read the Overview shows in the ledger (pipeline.ledger). Never breaks a page."""
+    if data_store.store() is None or prep is None:
+        return
+    try:
+        asof = _mula_asof(signal, prep)
+        if asof is None:
+            return
+        price = (signal or {}).get("actual")
+        last = _swayam_asof(st.session_state.get("swayam_daily"), asof)
+        breadth = ({"oversold_pct": float(last.get("Oversold_Pct", float("nan"))),
+                    "overbought_pct": float(last.get("Overbought_Pct", float("nan")))}
+                   if last is not None else None)
+        attrs = getattr(st.session_state.get("data"), "attrs", None) or {}
+        row = ledger.read_row(verdict=verdict, target=target, ticker=prep.report.get("ticker"),
+                              asof=asof, price=price, panel=attrs.get("panel_fingerprint"),
+                              swayam_breadth=breadth,
+                              precedent=st.session_state.get("precedent_summary"))
+        ledger.record(row, attrs.get("source"))
+    except Exception as e:  # noqa: BLE001 - the ledger is a record, not a dependency
+        console.warning(f"Ledger: the Read was not kept ({type(e).__name__}: {e})")
 
 
 def _compute_hero_verdict(signal: dict, target: str, horizon: int, prep=None) -> dict:
@@ -759,6 +800,7 @@ def main():
     # every page's command bar reads the SAME object, so nothing can disagree
     # with what Overview shows.
     verdict = _compute_hero_verdict(signal, active_target, FWD_HORIZON, prep)
+    _record_read(verdict, signal, active_target, prep)
 
     # ─── Chart window — read here, RENDERED in a chart panel header ────────
     # Read here (the filtered series below needs it) but drawn inside the panel

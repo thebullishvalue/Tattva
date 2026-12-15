@@ -1,0 +1,263 @@
+"""The data's home (data/store.py), the archive merge (data.fetcher) and the
+ledger (pipeline.ledger), against a fake GitHub that keeps the contents API's
+rules: a file is replaced only by naming the sha it holds."""
+import base64
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from data import fetcher, store
+from pipeline import ledger
+
+
+class _Resp:
+    def __init__(self, code, content=b""):
+        self.status_code, self.content = code, content
+
+    def json(self):
+        return json.loads(self.content)
+
+
+class FakeGitHub:
+    """Files by path, with GitHub's sha check on every write."""
+
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+        self.puts = 0
+        self.down = False
+
+    @staticmethod
+    def _path(url):
+        return url.split("/contents/", 1)[1]
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        if self.down:
+            raise store.requests.ConnectionError("down")
+        p = self._path(url)
+        if headers["Accept"].endswith("raw"):
+            return _Resp(200, self.files[p]) if p in self.files else _Resp(404)
+        kids = [{"name": k[len(p) + 1:], "type": "file", "sha": store.blob_sha(v)}
+                for k, v in self.files.items() if k.startswith(p + "/") and "/" not in k[len(p) + 1:]]
+        return _Resp(200, json.dumps(kids).encode()) if kids else _Resp(404)
+
+    def put(self, url, headers=None, json=None, timeout=None):
+        p = self._path(url)
+        have = self.files.get(p)
+        if have is not None and json.get("sha") != store.blob_sha(have):
+            return _Resp(409 if json.get("sha") else 422)
+        if have is None and json.get("sha"):
+            return _Resp(409)
+        data = base64.b64decode(json["content"])
+        self.files[p] = data
+        self.puts += 1
+        return _Resp(201, (b'{"content": {"sha": "%s"}}' % store.blob_sha(data).encode()))
+
+
+@pytest.fixture
+def gh(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "MIRROR_DIR", tmp_path / "mirror")
+    fake = FakeGitHub()
+    store.configure(repo="o/tattva-data", token="t", http=fake)
+    yield fake
+    store.wait()
+    store.configure(repo=None, token=None)
+    store._state.clear()
+
+
+def _restart(fake):
+    """A fresh server process: nothing in memory, the same repository."""
+    store.wait()
+    store._state.clear()
+    store.configure(repo="o/tattva-data", token="t", http=fake)
+
+
+def _panel(days=45, seed=1, cols=("Gold", "Copper", "VIX")):
+    rng = np.random.default_rng(seed)
+    ix = pd.bdate_range("2026-10-01", periods=days, name="DATE")
+    return pd.DataFrame(rng.normal(100, 1, (days, len(cols))), index=ix, columns=list(cols))
+
+
+def test_a_restart_restores_exactly_what_was_saved(gh):
+    p = _panel()
+    months = store.save("panel", p, background=False)
+    assert months == ["2026-10", "2026-11", "2026-12"]
+    _restart(gh)
+    back = store.archived("panel")
+    pd.testing.assert_frame_equal(back, store.KINDS["panel"].tidy(p), check_freq=False)
+
+
+def test_only_the_months_that_changed_are_uploaded(gh):
+    p = _panel()
+    store.save("panel", p.iloc[:-1], background=False)
+    n = gh.puts
+    assert store.save("panel", p.iloc[:-1], background=False) == []        # nothing new
+    assert store.save("panel", p, background=False) == ["2026-12"]        # one new session
+    assert gh.puts == n + 1
+
+
+def test_a_stored_print_is_never_replaced(gh):
+    p = _panel()
+    store.save("panel", p, background=False)
+    revised = p.copy()
+    revised.loc[revised.index[3], "Gold"] += 5.0                     # the source now reads a past print differently
+    assert store.save("panel", revised, background=False) == []
+    _restart(gh)
+    assert store.archived("panel")["Gold"].iloc[3] == p["Gold"].iloc[3]
+
+
+def test_a_print_fills_a_cell_the_store_had_none_for(gh):
+    p = _panel()
+    gap = p.copy()
+    gap.loc[gap.index[5], "Copper"] = np.nan                       # a sheet that had not posted yet
+    store.save("panel", gap, background=False)
+    assert store.save("panel", p, background=False) == ["2026-10"]
+    _restart(gh)
+    assert store.archived("panel")["Copper"].iloc[5] == p["Copper"].iloc[5]
+
+
+def test_two_servers_saving_the_same_month_keep_both(gh):
+    p = _panel(cols=("Gold", "Copper"))
+    store.save("panel", p.iloc[:30], background=False)
+    a_state = dict(store._state)                              # server A, as it stood
+    _restart(gh)
+    store.archived("panel")
+    store.save("panel", p.iloc[:35], background=False)       # server B adds five sessions
+    store._state.clear()
+    store._state.update(a_state)                              # server A, still on the old sha
+    p2 = p.iloc[:30].copy()
+    p2["Silver"] = 1.0                                        # A has a column B lacks
+    store.save("panel", p2, background=False)
+    assert store._state["panel"].error is None
+    _restart(gh)
+    back = store.archived("panel")
+    assert len(back) == 35 and "Silver" in back.columns
+
+
+def test_an_unreachable_repository_saves_nothing_blind(gh):
+    gh.down = True
+    assert store.archived("panel") is None
+    assert store.save("panel", _panel(), background=False) == []
+    assert gh.puts == 0
+    assert store.status()["error"]
+
+
+def test_no_settings_means_no_store():
+    store.configure(repo=None, token=None)
+    assert store.store() is None
+    assert store.archived("panel") is None
+    assert store.status() == {"kept": False}
+
+
+# ── The archive merge ───────────────────────────────────────────────────────
+
+def _live(prints: pd.DataFrame, source="live") -> pd.DataFrame:
+    """A model matrix as _assemble_dataset returns it: filled values, the print mask in attrs."""
+    vals = prints.ffill()
+    out = vals.copy()
+    out.insert(0, "DATE", out.index)
+    out = out.reset_index(drop=True)
+    out.attrs = {"source": source, "stale_backfills": {},
+                 "printed": fetcher.pack_mask(prints.notna())}
+    return out
+
+
+@pytest.fixture
+def order(monkeypatch):
+    monkeypatch.setattr(fetcher, "_canonical_order", lambda: ["Gold", "Copper", "VIX", "Jeera"])
+    monkeypatch.setattr(fetcher, "CATALOGUE_TARGETS", {"Gold": "GC=F", "Jeera": "JEERA.SHEET"})
+
+
+def test_the_merge_rebuilds_the_live_frame_from_an_older_archive(order):
+    p = _panel(days=60)
+    live = _live(p)
+    got = fetcher._merge_archive(_live(p.iloc[-20:]), p.iloc[:-5], p.index[0])
+    a, b = live.drop(columns="DATE").to_numpy(), got.drop(columns="DATE").to_numpy()
+    assert np.array_equal(a, b) and list(got.columns) == list(live.columns)
+    assert got.attrs["archive"]["revisions"] == {}
+
+
+def test_the_archive_keeps_its_print_and_counts_the_revision(order):
+    p = _panel(days=60)
+    rev = p.copy()
+    rev.iloc[-10, 0] += 1.0
+    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-5], p.index[0])
+    assert got["Gold"].iloc[-10] == p["Gold"].iloc[-10]
+    assert got.attrs["archive"]["revisions"] == {"Gold": 1}
+
+
+def test_a_column_the_pull_missed_is_carried_and_named(order):
+    p = _panel(days=60)
+    live = _live(p.iloc[-20:].drop(columns=["Copper"]))
+    got = fetcher._merge_archive(live, p.iloc[:-5], p.index[0])
+    assert "Copper" in got.columns
+    assert got.attrs["archive"]["carried"] == {"Copper": str(p.index[-6].date())}
+    assert got.attrs["stale_backfills"] == {}                # not a rebuilt series: the same prints
+
+
+def test_a_column_quiet_since_before_the_pull_is_kept_unflagged(order):
+    p = _panel(days=60, cols=("Gold", "Copper", "Jeera"))
+    p.loc[p.index[30]:, "Jeera"] = np.nan                   # the sheet stopped updating
+    got = fetcher._merge_archive(_live(p.iloc[-20:].drop(columns=["Jeera"])), p.iloc[:-5], p.index[0])
+    assert "Jeera" in got.columns and got.attrs["archive"]["carried"] == {}
+
+
+def test_the_archive_alone_is_served_when_the_pull_fails(order):
+    p = _panel(days=60)
+    got = fetcher._merge_archive(None, p.iloc[:-5], p.index[0])
+    assert got.attrs["source"] == "archive" and len(got) == 55
+
+
+def test_a_weekend_print_carried_into_monday_is_kept():
+    ix = pd.DatetimeIndex(["2019-10-25", "2019-10-28", "2019-10-29"], name="DATE")
+    vals = pd.DataFrame({"G-Sec": [20.0, 20.1, 20.2]}, index=ix)     # 20.1 came from Sunday's session
+    printed = pd.DataFrame({"G-Sec": [True, False, True]}, index=ix)
+    df = vals.copy()
+    df.insert(0, "DATE", ix)
+    df = df.reset_index(drop=True)
+    df.attrs = {"printed": fetcher.pack_mask(printed)}
+    assert fetcher._prints(df)["G-Sec"].tolist() == [20.0, 20.1, 20.2]
+
+
+# ── The ledger ──────────────────────────────────────────────────────────────
+
+def _row(date="2026-12-14", signal="HOLD", price=100.0, issued="2026-12-14T10:00:00Z", target="Gold"):
+    return ledger.read_row(
+        verdict={"signal": signal, "direction": "neutral", "licensed": False, "horizon_days": 10,
+                 "valuation": {"fvo": 0.2, "pct": 1.5, "state": "FAIR"}, "action": {"label": "Hold"}},
+        target=target, ticker="GC=F", asof=pd.Timestamp(date), price=price, panel="abc",
+        issued_at=pd.Timestamp(issued))
+
+
+def test_a_read_is_kept_once_and_a_later_read_of_the_session_replaces_it(gh, monkeypatch):
+    monkeypatch.setattr(ledger, "_seen", {})
+    assert ledger.record(_row(), "live")
+    store.wait()
+    assert not ledger.record(_row(issued="2026-12-14T11:00:00Z"), "live")   # the same Read
+    assert ledger.record(_row(price=101.0, issued="2026-12-14T12:00:00Z"), "cache")
+    store.wait()
+    _restart(gh)
+    kept = ledger.history("Gold")
+    assert len(kept) == 1 and kept["price"].iloc[0] == 101.0
+
+
+def test_a_read_is_not_kept_from_a_stale_pull_or_for_an_older_session(gh, monkeypatch):
+    monkeypatch.setattr(ledger, "_seen", {})
+    assert not ledger.record(_row(), "stale-snapshot")
+    assert not ledger.record(_row(), "archive")
+    assert not ledger.record(_row(target="AAPL"), "live")                 # not a catalogue target
+    assert ledger.record(_row(date="2026-12-15", issued="2026-12-15T10:00:00Z"), "live")
+    store.wait()
+    assert not ledger.record(_row(date="2026-12-14", issued="2026-12-15T11:00:00Z"), "live")
+
+
+def test_the_data_home_note_says_where_and_what():
+    from ui.tabs.tab_diagnostics import data_home_note
+    assert "Nothing is kept" in data_home_note({"kept": False})
+    note = data_home_note({"kept": True, "repo": "o/tattva-data", "path": "archive", "error": None,
+                           "saved_at": pd.Timestamp("2026-12-15 08:00", tz="UTC"),
+                           "kinds": {"panel": {"months": 144, "first": "2015-01", "last": "2026-12"},
+                                     "reads": {"rows": 1}}})
+    assert "144 months" in note and "1 Read in" in note and "13:30 IST" in note
+    assert "failed" in data_home_note({"kept": True, "repo": "o/r", "path": "a", "error": "GitHub answered 403"})

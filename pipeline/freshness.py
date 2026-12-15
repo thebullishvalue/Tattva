@@ -100,6 +100,39 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         f"final; refresh once the source is healthy for an authoritative record.",
                     )
 
+                # The archive (data/store.py): what it supplied this fetch.
+                _arch = (df.attrs or {}).get("archive") or {}
+                if (df.attrs or {}).get("source") == "archive":
+                    _notice(
+                        "warning", "Live pull failed — serving the archive",
+                        f"The price source returned nothing this fetch, so the panel is the archive's "
+                        f"settled sessions only, through {_arch.get('through') or 'its last save'}. "
+                        f"The newest session is missing until a live pull succeeds; use Refresh data "
+                        f"in the rail once the source recovers.",
+                    )
+                _carried = _arch.get("carried") or {}
+                if _carried:
+                    _c_items = sorted(_carried.items(), key=lambda kv: kv[1])
+                    _c_preview = ", ".join(f"{k} (last print {v})" for k, v in _c_items[:5])
+                    _c_more = f" +{len(_c_items) - 5} more" if len(_c_items) > 5 else ""
+                    _notice(
+                        "info", "Predictors carried from the archive",
+                        f"{len(_c_items)} predictor(s) were missing from this pull and are carried from "
+                        f"the archive: {_c_preview}{_c_more}. Their history is the stored prints, "
+                        f"unchanged; only the sessions since the last print are carried forward, "
+                        f"and the next pull that returns them fills those in.",
+                    )
+                _rev = _arch.get("revisions") or {}
+                if _rev:
+                    _r_items = sorted(_rev.items(), key=lambda kv: -kv[1])
+                    _r_preview = ", ".join(f"{k} ({n})" for k, n in _r_items[:5])
+                    _notice(
+                        "info", "The source revised stored prints",
+                        f"{sum(_rev.values())} settled print(s) now read differently at the source: "
+                        f"{_r_preview}. The archive keeps the values first published, so past readings "
+                        f"do not move; the source's revision is not used.",
+                    )
+
                 # Session completeness (exchange-aware): of the inputs whose market
                 # was OPEN on the panel's newest date, how many actually posted a
                 # fresh value rather than a carried-forward one? Markets that were

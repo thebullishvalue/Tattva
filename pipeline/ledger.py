@@ -1,0 +1,139 @@
+"""
+Tattva — the ledger: what the Read said, session by session, kept.
+तत्त्व (Tattva) — "Principle / Essence"
+
+The record "as issued" that grades the call is rebuilt each run by replaying
+the current code over history. That is the right measure of the current code,
+and the wrong record of the app: after any change to an engine it shows what
+the new code would have said. The ledger is the other record — the Read the
+Overview showed for a session, written when it was shown and never rebuilt.
+
+One row per (session, catalogue target): the latest Read issued while that
+session was the newest the app had. A Read issued after the close is the
+session's closing Read; one issued during the session is replaced by any later
+Read of the same session, and by nothing once a newer session exists (the app
+only ever issues a Read for its newest session). A Read is written only from a
+live or cached pull, never from a stale snapshot or the archive alone, and a
+rerun that would write the same Read again writes nothing.
+
+It lives in the data repository beside the panel (``data/store.py``, kind
+``reads``). Without a repository, nothing is kept.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+
+import pandas as pd
+
+from core.config import CATALOGUE_TARGETS, VERSION
+from data import store
+
+#: Fields compared to decide whether a Read is new (``issued_at`` excluded).
+_CONTENT = tuple(c for c in store.READ_COLUMNS if c != "issued_at")
+
+#: Seconds between attempts to save the same Read after a failed save.
+RETRY_SECONDS = 300
+
+_seen: dict = {}
+_seen_lock = threading.Lock()
+
+
+def _num(v) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return float("nan")
+    return x if math.isfinite(x) else float("nan")
+
+
+def read_row(*, verdict: dict, target: str, ticker: str | None, asof, price,
+             panel: str | None, swayam_breadth: dict | None = None,
+             precedent: dict | None = None, issued_at: pd.Timestamp | None = None) -> dict:
+    """One ledger row from the verdict the Overview rendered. Pure."""
+    v = verdict or {}
+    val = v.get("valuation") or {}
+    sw = swayam_breadth or {}
+    pr = precedent or {}
+    usable = bool(pr.get("usable", False))
+    return {
+        "date": pd.Timestamp(asof).normalize(),
+        "target": str(target),
+        "ticker": ticker,
+        "issued_at": issued_at if issued_at is not None else pd.Timestamp.now(tz="UTC"),
+        "version": VERSION,
+        "panel": panel,
+        "price": _num(price),
+        "fvo": _num(val.get("fvo")),
+        "pct": _num(val.get("pct")),
+        "state": val.get("state"),
+        "direction": v.get("direction"),
+        "signal": v.get("signal"),
+        "licensed": bool(v.get("licensed", False)),
+        "action": (v.get("action") or {}).get("label"),
+        "horizon": _num(v.get("horizon_days")),
+        "oversold_pct": _num(sw.get("oversold_pct")),
+        "overbought_pct": _num(sw.get("overbought_pct")),
+        "precedent_pos": _num(pr.get("positive_pct")) if usable else float("nan"),
+        "precedent_base": _num(pr.get("base_positive_pct")) if usable else float("nan"),
+    }
+
+
+def _same(a: dict, b: dict) -> bool:
+    for c in _CONTENT:
+        x, y = a.get(c), b.get(c)
+        if isinstance(x, float) and isinstance(y, float) and math.isnan(x) and math.isnan(y):
+            continue
+        if isinstance(x, pd.Timestamp) or isinstance(y, pd.Timestamp):
+            if pd.Timestamp(x) != pd.Timestamp(y):
+                return False
+            continue
+        if x != y and not (x is None and y is None):
+            return False
+    return True
+
+
+def should_record(row: dict, source: str | None) -> bool:
+    """A catalogue target, a real session, and a pull that was live or cached."""
+    return (row.get("target") in CATALOGUE_TARGETS
+            and pd.notna(row.get("date"))
+            and str(source or "live") in ("live", "cache"))
+
+
+def record(row: dict, source: str | None) -> bool:
+    """Keep this Read if it is new. True when a save was started."""
+    if store.store() is None or not should_record(row, source):
+        return False
+    key = tuple(str(row.get(c)) for c in _CONTENT)
+    now = time.monotonic()
+    with _seen_lock:
+        # A Read already handed to a save is not handed again on every rerun.
+        # If that save failed it is tried again, at most once every
+        # RETRY_SECONDS, so a refused token does not cost an upload per click.
+        if key in _seen and (not store.status().get("error") or now - _seen[key] < RETRY_SECONDS):
+            return False
+        _seen[key] = now
+    held = store.archived("reads")
+    if held is None:
+        with _seen_lock:
+            _seen.pop(key, None)        # unreachable: try again on a later rerun
+        return False
+    if len(held):
+        newer = held[(held["target"] == row["target"]) & (held["date"] > row["date"])]
+        if len(newer):
+            return False                # a newer session's Read is kept: this one is no longer the newest
+        prior = held[(held["target"] == row["target"]) & (held["date"] == row["date"])]
+        if len(prior) and _same(store._tidy_reads(pd.DataFrame([row])).iloc[0].to_dict(),
+                                prior.iloc[-1].to_dict()):
+            return False
+    return bool(store.save("reads", pd.DataFrame([row])))
+
+
+def history(target: str) -> pd.DataFrame:
+    """The Reads kept for ``target``, oldest first; empty without a repository."""
+    held = store.archived("reads") if store.store() is not None else None
+    if held is None or held.empty:
+        return pd.DataFrame(columns=list(store.READ_COLUMNS))
+    return held[held["target"] == target].sort_values("date").reset_index(drop=True)

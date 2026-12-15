@@ -9,6 +9,41 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.6.0] — 2026-12-15 — *The data kept across restarts*
+### Added
+- **The panel can live in a private repository** (`data/store.py`), as Vyāpti keeps NSE's archive. Streamlit
+  Community Cloud starts every redeploy and every wake on a fresh disk, where the rate-limit backfill had no
+  snapshot to refill from: an instrument the batch missed fell out of the cross-section and every published
+  fair value moved with it (one lost, a median 0.31% and up to 8%; three, up to 24%). With `[storage]
+  github_repo` and `github_token` in the app's secrets (or `TATTVA_STORE_REPO` / `TATTVA_STORE_TOKEN`), the
+  panel's settled prints are kept month by month (`archive/panel/YYYY-MM.parquet`, about 25 KB each, 4 MB
+  from 2015), restored on a fresh server in about ten seconds, and the live pull starts 120 days before the
+  archive's last session.
+- **A ledger of the Read** (`pipeline/ledger.py`, `archive/reads/`). The record "as issued" is rebuilt by
+  today's code each run, so after an engine change it is what the new code would have said. The ledger keeps
+  what the Overview actually showed: one row per session and catalogue target (state, oscillator, signal,
+  licence, Swayam's breadth, the precedent base rate, price, version, panel fingerprint), the last Read shown
+  while that session was the newest, from a live or cached pull only, never rebuilt. The System page lists
+  this target's kept Reads beside where the data is kept and when it was last saved.
+- **Notices for what the archive did**: an instrument the pull missed is carried from the archive (its own
+  stored prints, at most ten trading days stale) and named, as the same series rather than a rebuilt one; a
+  settled print the source now reads differently is counted and the stored value kept; a failed live pull
+  serves the archive and says the newest session is missing.
+### Changed
+- **A stored print is never replaced.** Saves upload only the months whose merge with the stored month
+  differs; each names the sha it last saw, and a refused upload is merged and retried, so two servers saving
+  the same month both keep their work. An unreachable repository leaves the run on the live build and saves
+  nothing blind; a failed Read is retried at most every five minutes.
+- **Checked on today's data**: the merged panel equals the live build on every settled session, with the same
+  columns, order and panel fingerprint (`fc42eb64299b`), whether the archive is a week old, lacks a column
+  (the whole window is then pulled once), or the pull misses one. The difference is four print-mask cells
+  from India's weekend Diwali sessions (27 Oct 2019, 14 Nov 2020), whose value the archive keeps as
+  Monday's print. Measured on the same machine: 0 of 626,115 settled cells changed at the source between
+  8 and 15 Dec; only the newest, still-trading session moved.
+- Without the settings nothing is kept and every fetch is the live build, unchanged.
+
+---
+
 ## [3.5.3] — 2026-12-15 — *One input set*
 ### Fixed
 - **One input set across the family.** Each app styled only the inputs it used, and any other input fell to

@@ -17,6 +17,10 @@ Each external call is wrapped with:
   5. **Stale-fallback** — if a fetch fails AND the circuit is open, the last-good
      snapshot is returned so the UI keeps working through API outages, and the
      frame says so (``attrs["source"] == "stale-snapshot"``).
+  6. **The archive** — with a data repository configured (``data/store.py``),
+     the panel's settled prints are restored from it, the live pull covers only
+     the recent stretch, and a stored print is never replaced
+     (:func:`fetch_commodity_dataset`, :func:`_merge_archive`).
 
 What the shared model matrix CONTAINS is decided by configuration, never by a
 session: it is the macro universe plus ``core.config.CATALOGUE_TARGETS``, the
@@ -693,7 +697,7 @@ def fetch_macro_live(
 # ─── Commodity model dataset (FVO matrix from yfinance) ──────────────────
 
 
-def fetch_commodity_dataset(
+def _assemble_dataset(
     start_date: pd.Timestamp | str,
     end_date: pd.Timestamp | str,
     force: bool = False,
@@ -808,11 +812,15 @@ def fetch_commodity_dataset(
     # date. Measured on a 24-name panel, dropping one predictor moved past
     # fair values by a median 0.31% and up to 8%; dropping three, up to 24%.
     #
-    # Without durable storage there is nowhere to persist the expected panel,
-    # so the next best thing is to make a change VISIBLE. Two runs reporting
+    # With the archive (data/store.py) the settled panel is kept and a missed
+    # instrument is carried from it; without one, the next best thing is to
+    # make a change VISIBLE. Two runs reporting
     # the same fingerprint provably used the same cross-section; a changed
     # fingerprint says the difference came from the data, not the code, before
     # anyone spends an afternoon on the engine.
+    df = df[[c for c in _canonical_order() if c in df.columns]
+            + [c for c in df.columns if c not in set(_canonical_order())]]
+    _mask = _mask[list(df.columns)]
     _columns = sorted(df.columns)
     _fingerprint = _panel_fingerprint(df)
 
@@ -829,6 +837,189 @@ def fetch_commodity_dataset(
         "printed": pack_mask(_mask.reindex(columns=[c for c in df.columns if c != "DATE"],
                                            fill_value=False)),
     }
+    return df, None
+
+
+def _canonical_order() -> list[str]:
+    """Every column the model matrix can hold, in the order ``_assemble_dataset`` builds it.
+
+    The macro universe in ticker-map order, then the sheet series, then the
+    catalogue targets the batch does not carry. A column restored from the
+    archive takes the place a live pull would have given it, so a frame's
+    column order never depends on which instruments the last batch returned.
+    """
+    from data.sheets import SHEET_SOURCES
+    name_to_ticker = {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF, **INDEX_TARGETS_MAP}
+    ticker_to_name = {ticker: name for name, ticker in name_to_ticker.items()}
+    out = list(dict.fromkeys([*ticker_to_name.values(), *SHEET_SOURCES, *CATALOGUE_TARGETS]))
+    return out
+
+
+# ─── The archive (data/store.py): settled prints kept in a private repository ──
+
+#: Calendar days of the archive that a run re-reads live. Long enough that a
+#: series printing monthly still prints inside it, so the live pull's own
+#: coverage check sees it alive; the overlap is also where a revision of a
+#: stored print would show.
+ARCHIVE_OVERLAP_DAYS = 120
+
+#: The archive is used for a short live pull only when it reaches within this
+#: many calendar days of today; older, the whole window is fetched live and
+#: the archive fills only what that pull lacks.
+ARCHIVE_FRESH_DAYS = 45
+
+
+def _prints(df: pd.DataFrame) -> pd.DataFrame:
+    """The model matrix's PRINTS: date-indexed, NaN wherever the source printed nothing."""
+    vals = df.set_index(pd.DatetimeIndex(pd.to_datetime(df["DATE"])).rename("DATE")).drop(columns=["DATE"])
+    mask = unpack_mask((df.attrs or {}).get("printed"), vals.index)
+    if mask is None:
+        mask = infer_prints(vals)
+    mask = mask.reindex(index=vals.index, columns=vals.columns, fill_value=False)
+    # A value that arrives on a session without a print came from a row the
+    # build dropped: a weekend session (India's Diwali trading on 27 Oct 2019
+    # and 14 Nov 2020) carried into Monday. It is kept, or the archive would
+    # rebuild Monday from Friday.
+    prev = vals.shift()
+    carried = vals.notna() & (prev.isna() | vals.ne(prev)) & ~mask
+    return vals.where((mask | carried).to_numpy())
+
+
+def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
+                   start: pd.Timestamp) -> pd.DataFrame | None:
+    """The model matrix from the archive's prints and a live pull's.
+
+    A stored print is never replaced (a value once published is not revised);
+    a live print fills every cell the archive has none for, which includes
+    every session since its last save. A column the live pull lacked entirely
+    (rate-limited) is carried from the archive while its last print is within
+    ``STALE_BACKFILL_DAYS`` trading days of the frame's end and named in
+    ``attrs["archive"]["carried"]``; older, it is left out. Unlike a snapshot
+    backfill it is the same series: the stored prints, carried forward only
+    over the sessions the pull missed. Prints are then carried forward and screened for coverage as the
+    live build does, over the whole span.
+    """
+    order = _canonical_order()
+    allowed = set(order)
+    arch = arch[(arch.index >= start)]
+    arch = arch[[c for c in arch.columns if c in allowed]]
+    attrs = dict(live.attrs) if live is not None else {"source": "archive", "stale_backfills": {}}
+    lp = _prints(live) if live is not None else pd.DataFrame(index=pd.DatetimeIndex([], name="DATE"))
+    lp = lp[[c for c in lp.columns if c in allowed or c not in arch.columns]]
+
+    # Where both hold a print for a settled session and they differ: the archive
+    # keeps its value; the count is said on the frame.
+    revisions: dict[str, int] = {}
+    if len(lp) > 1 and not arch.empty:
+        settled = lp.index[:-1].intersection(arch.index)
+        both = [c for c in lp.columns if c in arch.columns]
+        if len(settled) and both:
+            a = arch.loc[settled, both].to_numpy(dtype="float64")
+            b = lp.loc[settled, both].to_numpy(dtype="float64")
+            with np.errstate(invalid="ignore", divide="ignore"):
+                diff = np.isfinite(a) & np.isfinite(b) & (np.abs(a - b) > 1e-9 * np.maximum(np.abs(b), 1e-12))
+            per = diff.sum(axis=0)
+            revisions = {c: int(n) for c, n in zip(both, per) if n}
+
+    prints = arch.combine_first(lp)
+    end = prints.index.max()
+    stale = dict(attrs.get("stale_backfills") or {})
+    carried: dict[str, str] = {}
+    # A column the live build delivered is the live build's, printed in the
+    # overlap or not (a sheet that stopped updating is still that sheet).
+    live_has = set(live.columns) if live is not None else set()
+    drop = []
+    for c in prints.columns:
+        if c in live_has or live is None:
+            continue
+        last = prints[c].last_valid_index()
+        if last is None:
+            drop.append(c)
+            continue
+        if len(lp) and last < lp.index.min():
+            # Quiet since before the live window opened (a sheet that stopped
+            # updating): the live build simply had nothing of it to show. It is
+            # what a whole-window pull would hold, so it is kept, unflagged.
+            continue
+        behind = int(np.busday_count(pd.Timestamp(last).date(), pd.Timestamp(end).date()))
+        if behind > STALE_BACKFILL_DAYS and c not in CATALOGUE_TARGETS:
+            drop.append(c)
+        else:
+            carried[c] = str(pd.Timestamp(last).date())
+    prints = prints.drop(columns=drop)
+    vals = prints.ffill()
+    # The live build screens only the macro batch's columns for coverage (the
+    # sheet series and the catalogue targets are added after the screen).
+    macro_names = set(order[:len(set(GLOBAL_MACRO_MAP.values()) | set(MACRO_SYMBOLS_YF.values())
+                                 | set(INDEX_TARGETS_MAP.values()))])
+    coverage = vals.notna().mean()
+    keep = [c for c in vals.columns
+            if coverage[c] >= 0.20 or c in CATALOGUE_TARGETS or c not in macro_names]
+    cols = [c for c in order if c in keep] + [c for c in keep if c not in allowed]
+    vals, prints = vals[cols], prints[cols]
+    vals = vals[vals.index.dayofweek < 5]
+    prints = prints.loc[vals.index]
+
+    out = vals.copy()
+    fingerprint = _panel_fingerprint(out)
+    out.insert(0, "DATE", pd.to_datetime(out.index))
+    out = out.reset_index(drop=True)
+    out.attrs = {
+        "source": attrs.get("source", "live"),
+        "stale_backfills": {k: v for k, v in stale.items() if k in cols},
+        "panel_columns": sorted(cols),
+        "panel_fingerprint": fingerprint,
+        "printed": pack_mask(prints.notna()),
+        "archive": {"through": str(arch.index.max().date()) if not arch.empty else None,
+                    "live_from": str(lp.index.min().date()) if len(lp) else None,
+                    "carried": {k: v for k, v in carried.items() if k in cols},
+                    "revisions": revisions},
+    }
+    return out
+
+
+def fetch_commodity_dataset(
+    start_date: pd.Timestamp | str,
+    end_date: pd.Timestamp | str,
+    force: bool = False,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """The shared model matrix: the archive's settled prints, and a live pull for the rest.
+
+    Without an archive (``data.store`` not configured, or unreachable) this is
+    exactly the live build, :func:`_assemble_dataset`. With one, the live pull
+    starts ``ARCHIVE_OVERLAP_DAYS`` before the archive's last session (the
+    whole window when the archive is empty, stale, or lacks a column the
+    universe now holds), the two are merged by :func:`_merge_archive`, and the
+    settled sessions (all but the newest) are saved back in the background.
+    When the live pull fails outright, the archive alone is served, with
+    ``attrs["source"] == "archive"``.
+    """
+    from data import store
+    arch = store.archived("panel")
+    if arch is None:
+        return _assemble_dataset(start_date, end_date, force=force)
+    start, end = pd.Timestamp(start_date).normalize(), pd.Timestamp(end_date).normalize()
+    arch = arch[(arch.index >= start) & (arch.index <= end)]
+    short = (not arch.empty
+             and arch.index.min() <= start + pd.Timedelta(days=10)
+             and arch.index.max() >= end - pd.Timedelta(days=ARCHIVE_FRESH_DAYS))
+    live_from = arch.index.max() - pd.Timedelta(days=ARCHIVE_OVERLAP_DAYS) if short else start
+    live, err = _assemble_dataset(live_from, end_date, force=force)
+    if short and live is not None:
+        grown = [c for c in live.columns if c != "DATE" and c not in arch.columns]
+        if grown:
+            log.info("Archive lacks %s: fetching the whole window live once.", grown)
+            live, err = _assemble_dataset(start, end_date, force=force)
+    if live is None and arch.empty:
+        return None, err
+    if live is not None and str(live.attrs.get("source")) == "stale-snapshot" and not arch.empty:
+        live = None                     # the archive is the better last-good copy
+    df = _merge_archive(live, arch, start)
+    if df is None or df.empty:
+        return None, err or "The archive and the live pull were both empty."
+    if live is not None and len(df) > 1:
+        settled = _prints(df).iloc[:-1]
+        store.save("panel", settled)
     return df, None
 
 

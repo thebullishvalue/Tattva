@@ -111,3 +111,80 @@ as not live.
   you control.
 - The record covers one decade that was a bull market for most of the
   catalogue — the regime in which a contrarian call does worst.
+
+## Keeping the data
+
+Streamlit Community Cloud keeps no files: every redeploy and every wake from
+sleep starts on a fresh disk. Two things were lost each time. The panel's
+history was rebuilt from one yfinance batch, and when that batch came back with
+a few instruments rate-limited there was no snapshot on the new disk to refill
+them from, so they fell out of the cross-section and every published fair value
+moved (one instrument lost moved past fair values by a median 0.31%, up to 8%;
+three, up to 24%). And nothing kept what the Read said: the record "as issued"
+is rebuilt each run by today's code, so after any engine change it is what the
+new code would have said.
+
+As Vyāpti keeps NSE's archive, Tattva can keep both in a **private GitHub
+repository** (`data/store.py`):
+
+- **The panel's settled prints**, one file per month
+  (`archive/panel/YYYY-MM.parquet`, about 25 KB each; about 4 MB from 2015). A
+  cell is a value the source printed that session; a fill is never stored as a
+  print. Every session but the newest is saved after a run, in the background.
+- **A ledger of the Read** (`archive/reads/YYYY-MM.parquet`): one row per
+  session and catalogue target, the Read the Overview showed (valuation state
+  and oscillator, the signal, whether it was licensed, Swayam's breadth, the
+  precedent base rate, the price, the version and the panel fingerprint). It is
+  the last Read shown while that session was the newest, written when it was
+  shown, from a live or cached pull only, and never rebuilt. The System page
+  lists this target's kept Reads.
+
+How a run uses it:
+
+- **On a fresh server** the month files are listed and read once (about ten
+  seconds for the whole archive; a server whose disk still holds them, from the
+  mirror under `~/.cache/tattva/archive`, reads none). The live pull then starts
+  120 days before the archive's last session rather than in 2015, and the two
+  are merged.
+- **A stored print is never replaced.** Where the source now reads a settled
+  session differently, the archive's value is kept and a notice counts the
+  revisions. A live print fills every cell the archive has none for.
+- **An instrument the pull missed** is carried from the archive (its own stored
+  prints, carried forward only over the sessions it missed, for at most ten
+  trading days) and named in a notice, rather than dropped from the panel. A
+  snapshot backfill rebuilds a column; this one is the same series.
+- **If the live pull fails outright**, the archive's settled sessions are
+  served and a notice says the newest session is missing.
+- **Two servers saving the same month** both keep their work: each upload names
+  the version it last saw, and when GitHub refuses it the two are merged by the
+  rules above and the merge is uploaded.
+- **If the repository cannot be reached**, the run is the live build and nothing
+  is saved until it answers again; the System page says so.
+
+On today's data the merged panel is the live build exactly: the same columns in
+the same order, the same values on every settled session, the same panel
+fingerprint. The one difference is four print-mask cells: two India bond series
+traded at the weekend Diwali sessions of 27 Oct 2019 and 14 Nov 2020, a row the
+build drops, and the archive keeps that weekend's value as Monday's print where
+the live build marks Monday as carried.
+
+To set it up:
+
+1. Create an **empty private repository**, e.g. `tattva-data`.
+2. Create a **fine-grained personal access token** with access to that
+   repository only and the permission *Contents: Read and write*.
+3. In the app's settings on Streamlit Community Cloud (*Secrets*), add:
+
+   ```toml
+   [storage]
+   github_repo  = "owner/tattva-data"
+   github_token = "github_pat_…"
+   # path   = "archive"   # folder in the repository (default)
+   # branch = "main"      # default: the repository's default branch
+   ```
+
+Locally, `.streamlit/secrets.toml` (ignored by git) takes the same block, or set
+`TATTVA_STORE_REPO` and `TATTVA_STORE_TOKEN` (optionally `TATTVA_STORE_PATH`,
+`TATTVA_STORE_BRANCH`). The first run on an empty repository uploads the whole
+panel once, a month per commit, in the background. Without these settings
+nothing is kept and every fetch is the live build, as before.

@@ -11,7 +11,7 @@ Reading order — the house convention every analysis tab follows:
   1 ANSWER    does any of it work?               Walk-forward edge, every engine
   2 TRUST     may a call be issued?              The call's record, target and class
   3 STATE     how does the gap close?            Closure split: price vs fair value
-  4 DETAIL    is the data sound?                 Data layer health
+  4 DETAIL    is the data sound?                 Data layer health, and where it is kept
 
 Every edge is graded against its own standard error (``ui.components.edge_tier``);
 a size without its noise band is not shown as an edge. The ADF / KPSS
@@ -34,6 +34,8 @@ from ui.components import (render_metric_card, render_section_header,
 from core.config import UI_CHART_HEIGHT_MEDIUM
 from data.cache import all_caches
 from data.circuit_breaker import all_circuits, CircuitState
+from data import store as data_store
+from pipeline import ledger
 
 #: The engines graded on the System page, in reading order: key in the
 #: ``edges`` session dict → (display name, what is graded).
@@ -260,3 +262,64 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
                     f"OPEN blocks calls; HALF-OPEN allows 1 test call after recovery timeout."
                 ),
             )
+
+    _render_data_home(st.session_state.get("active_target", ""), signal)
+
+
+def data_home_note(state: dict) -> str:
+    """Where the panel and the ledger are kept, in one sentence or two. Pure."""
+    import html as _html
+    if not state.get("kept"):
+        return ("Nothing is kept between restarts: a fresh server fetches the whole panel from the "
+                "source again, and the Reads shown are not recorded. Name a private repository under "
+                "[storage] in the app's secrets to keep the panel's settled prints and a ledger of "
+                "every Read there.")
+    where = _html.escape(f"{state['repo']}/{state['path']}")
+    if state.get("error"):
+        return (f"The data is kept in {where}, but the last exchange with it failed "
+                f"({_html.escape(str(state['error']))}). This run used the live pull; nothing is "
+                f"saved until the repository answers again.")
+    kinds = state.get("kinds") or {}
+    panel, reads = kinds.get("panel") or {}, kinds.get("reads") or {}
+    n = int(panel.get("months") or 0)
+    held = (f"{n} month{'s' if n != 1 else ''} of the panel, {panel.get('first')} to {panel.get('last')}"
+            if n else "no panel months yet (the first save is on its way)")
+    r = int(reads.get("rows") or 0)
+    led = f"{r:,} Read{'s' if r != 1 else ''} in the ledger" if r else "no Reads in the ledger yet"
+    saved = state.get("saved_at")
+    when = ""
+    if saved is not None:
+        ist = pd.Timestamp(saved).tz_convert("Asia/Kolkata")
+        when = f", last saved {ist:%d %b %H:%M} IST"
+    return (f"The data is kept in {where}: {held}, and {led}{when}. A restart restores the panel from "
+            f"there and fetches live only the sessions since; a stored print is never overwritten.")
+
+
+def _render_data_home(target: str, signal: dict) -> None:
+    """The archive's state, and the Reads the ledger holds for this target."""
+    state = data_store.status()
+    render_note(data_home_note(state))
+    if not state.get("kept"):
+        return
+    kept = ledger.history(target)
+    if kept.empty:
+        return
+    shown = kept.tail(15).iloc[::-1]
+    now_px = (signal or {}).get("actual")
+    rows = []
+    for _, r in shown.iterrows():
+        px = r.get("price")
+        since = (float(now_px) / float(px) - 1.0) * 100.0 if (now_px and px and np.isfinite(px)) else np.nan
+        issued = pd.Timestamp(r["issued_at"]).tz_convert("Asia/Kolkata")
+        rows.append({"Session": pd.Timestamp(r["date"]).strftime("%d %b %Y"),
+                     "Read": r.get("signal") or "", "State": r.get("state") or "",
+                     "Oscillator": r.get("fvo"), "Price": px, "Since %": since,
+                     "Licensed": "yes" if bool(r.get("licensed")) else "",
+                     "Version": r.get("version") or "", "Issued": f"{issued:%d %b %H:%M} IST"})
+    render_table_panel(pd.DataFrame(rows), "system-ledger", "The Read, As It Was Shown",
+                       units="kept in the ledger, newest first", windowed=False, label_col="Session",
+                       max_height=360, col_precision={"Oscillator": 2, "Price": 2, "Since %": 1})
+    render_note(f"{len(kept):,} Read{'s' if len(kept) != 1 else ''} kept for {target} since "
+                f"{pd.Timestamp(kept['date'].min()):%d %b %Y}. Each is the last Read shown while its "
+                f"session was the newest, written when it was shown and never rebuilt: unlike the "
+                f"record above, it does not change when the engines do.")

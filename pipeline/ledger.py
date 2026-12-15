@@ -34,6 +34,7 @@ import math
 import threading
 import time
 
+import numpy as np
 import pandas as pd
 
 from core.config import CATALOGUE_TARGETS, VERSION
@@ -166,6 +167,46 @@ def record_closing(rows: list[dict], source: str | None) -> list[str]:
             continue
         new.append(r)
     return store.save("reads", pd.DataFrame(new), background=False) if new else []
+
+
+#: Business days without a closing Read before the app says the run has stopped.
+#: One missed night (a GitHub delay, a holiday) is not news; two in a row are.
+CLOSING_LAG_WARN = 3
+
+
+def closing_lag(held: pd.DataFrame | None = None, today=None) -> dict | None:
+    """``{"last": session of the newest closing Read, "behind": business days since}``.
+
+    None when nothing is kept, or no closing Read exists yet (the run has not
+    started, so there is nothing to have stopped). Pure when ``held`` is given.
+    """
+    if held is None:
+        held = store.archived("reads") if store.store() is not None else None
+    if held is None or held.empty or "issued_by" not in held:
+        return None
+    closes = held.loc[held["issued_by"] == "close", "date"]
+    if closes.empty:
+        return None
+    last = pd.Timestamp(closes.max()).normalize()
+    today = pd.Timestamp(today if today is not None else pd.Timestamp.now(tz="UTC").date()).normalize()
+    behind = int(np.busday_count(last.date(), today.date())) if today > last else 0
+    return {"last": last, "behind": behind}
+
+
+def closing_notice(lag: dict | None) -> dict | None:
+    """The notice the app shows when the closing run has stopped writing; None while it runs."""
+    if not lag or lag["behind"] < CLOSING_LAG_WARN:
+        return None
+    return {
+        "kind": "warning", "title": "The closing run has stopped",
+        "body": (f"The newest closing Read is for {lag['last']:%d %b %Y}, {lag['behind']} business days ago, "
+                 f"so the ledger is not getting its nightly Read of every target. In the Tattva repository's "
+                 f"Actions tab, open Closing run: if it shows as disabled (GitHub pauses a public repository's "
+                 f"schedules after 60 days without activity), enable it; if its runs fail with \"cannot be "
+                 f"read\", the token has expired or lost access, so make a new one and update both the "
+                 f"TATTVA_STORE_TOKEN secret and the app's [storage] github_token. Run workflow catches up "
+                 f"tonight's Read; missed sessions are not back-filled."),
+    }
 
 
 def history(target: str) -> pd.DataFrame:

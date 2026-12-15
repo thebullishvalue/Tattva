@@ -182,6 +182,20 @@ token as the app's `[storage] github_token` (Settings → Secrets and variables 
 Actions). The Actions tab shows each night's run and lets you start one by hand
 (Run workflow).
 
+**Keeping it running.** The nightly run can go quiet three ways, and nothing in
+the app drives it, so two things guard it. GitHub disables a public
+repository's schedules after 60 days without activity, and the run's commits
+land in `tattva-data`, not here: each run ends by re-enabling its own workflow
+through the API, pass or fail (the job's own token, `actions: write`), so no
+commit is needed. That cannot revive a workflow already disabled, and it does
+nothing for an expired token or runs that keep failing; so the app checks the
+ledger itself and, when the newest closing Read is three business days old,
+says on every page that the closing run has stopped, from which session, and
+what to check (the workflow's state in the Actions tab; a token that expired or
+lost access, to be replaced in both the secret and the app's `[storage]`). One
+missed night is not reported. Missed sessions are not back-filled: a Read is
+kept when it is issued, or not at all.
+
 On today's data the merged panel is the live build exactly: the same columns in
 the same order, the same values on every settled session, the same panel
 fingerprint. The one difference is four print-mask cells: two India bond series

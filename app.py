@@ -663,6 +663,15 @@ def main():
     # Notices queued by an action on a previous run (a failed Refresh) are
     # dropped only once a page has rendered them (below).
     _notices = list(st.session_state.get("_pending_notices") or []) + _notices
+    # The closing run (pipeline/closing.py) is on a schedule nothing in the app
+    # drives; when it stops writing, for whatever reason, the app says so.
+    if data_store.store() is not None:
+        try:
+            _cn = ledger.closing_notice(ledger.closing_lag())
+            if _cn:
+                _notices.append(_cn)
+        except Exception as _e:  # noqa: BLE001 - a health check must not break a page
+            console.warning(f"Ledger: closing-run check skipped ({type(_e).__name__}: {_e})")
 
     # ─── Prepare this target's panel ───────────────────────────────────────
     try:

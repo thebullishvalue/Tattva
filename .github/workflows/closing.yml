@@ -8,7 +8,9 @@
 # re-run of the same night writes nothing new.
 #
 # Needs one repository secret, TATTVA_STORE_TOKEN: the fine-grained token the
-# app uses (tattva-data only, Contents: Read and write).
+# app uses (tattva-data only, Contents: Read and write). When the token expires,
+# runs fail with "cannot be read" and GitHub emails the failure; the app's
+# notice rail also says when the newest closing Read is three business days old.
 
 name: Closing run
 
@@ -19,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: write      # the keepalive below re-enables this workflow; nothing else
 
 concurrency:
   group: closing-run
@@ -54,3 +57,15 @@ jobs:
 
       - name: Keep every target's closing Read
         run: python -m pipeline.closing
+
+      # GitHub disables a public repository's scheduled workflows after 60 days
+      # without repository activity, and this run's commits land in tattva-data,
+      # not here. Re-enabling the workflow through the API on every run, pass or
+      # fail, keeps it scheduled without a commit to this repository. It cannot
+      # revive a workflow already disabled (a disabled workflow does not run):
+      # the app warns when the newest closing Read is three business days old.
+      - name: Keepalive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/closing.yml/enable"

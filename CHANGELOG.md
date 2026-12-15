@@ -9,6 +9,21 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.1] — 2026-12-15 — *The closing run kept running*
+### Added
+- **The workflow keeps itself scheduled.** GitHub disables a public repository's scheduled workflows after 60
+  days without repository activity, and the closing run's commits land in `tattva-data`, not in Tattva. Each
+  run now ends, pass or fail, by re-enabling its own workflow through the API (the job's own token,
+  `actions: write`), so it stays scheduled without a commit to this repository.
+- **The app says when the closing run has stopped.** A disabled workflow cannot re-enable itself, and a
+  token expires (fine-grained tokens last up to a year, or as chosen) or loses access. So the app reads the
+  ledger: when the newest closing Read is three business days old, every page's notice rail says the
+  closing run has stopped, from which session, and what to check. One missed night (a late GitHub start, a
+  holiday) is not reported, and nothing is said before the first closing Read exists. The System page gives
+  the newest closing Read's session either way.
+
+---
+
 ## [3.7.0] — 2026-12-15 — *The closing run*
 ### Added
 - **Every catalogue target's Read, kept once a session after the close** (`pipeline/closing.py`,

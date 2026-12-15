@@ -301,6 +301,13 @@ def _render_data_home(target: str, signal: dict) -> None:
     render_note(data_home_note(state))
     if not state.get("kept"):
         return
+    lag = ledger.closing_lag()
+    if lag is not None:
+        render_note(f"Closing run: newest closing Read for {lag['last']:%d %b %Y}"
+                    + (" (current)." if lag["behind"] < ledger.CLOSING_LAG_WARN
+                       else f", {lag['behind']} business days ago: it has stopped (see the notice above)."))
+    else:
+        render_note("Closing run: no closing Read kept yet; the first arrives after the next 04:01 IST run.")
     kept = ledger.history(target)
     if kept.empty:
         return

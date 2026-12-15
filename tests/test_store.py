@@ -296,3 +296,28 @@ def test_a_row_from_before_the_closing_run_counts_as_the_apps():
     del old["issued_by"], old["note"]
     tidy = store.KINDS["reads"].tidy(pd.DataFrame([old]))
     assert tidy["issued_by"].iloc[0] == "app"
+
+
+# ── Is the closing run still running? ──────────────────────────────────────
+
+def _held(dates_by):
+    rows = []
+    for d, by in dates_by:
+        r = _row(date=d, issued=f"{d}T22:31:00Z")
+        r["issued_by"] = by
+        rows.append(r)
+    return store.KINDS["reads"].tidy(pd.DataFrame(rows))
+
+
+def test_no_warning_before_the_first_closing_read_or_while_it_runs():
+    assert ledger.closing_lag(_held([("2026-12-15", "app")]), today="2026-12-30") is None
+    lag = ledger.closing_lag(_held([("2026-12-15", "close")]), today="2026-12-17")   # one missed night
+    assert lag["behind"] == 2 and ledger.closing_notice(lag) is None
+
+
+def test_a_stopped_closing_run_is_said_on_every_page():
+    held = _held([("2026-12-11", "close"), ("2026-12-16", "app")])     # app Reads do not count
+    lag = ledger.closing_lag(held, today="2026-12-16")
+    assert lag["last"] == pd.Timestamp("2026-12-11") and lag["behind"] == 3
+    note = ledger.closing_notice(lag)
+    assert note["kind"] == "warning" and "11 Dec 2026" in note["body"] and "TATTVA_STORE_TOKEN" in note["body"]

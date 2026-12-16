@@ -9,6 +9,16 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.6] — 2026-12-16 — *Checkbox on the line*
+### Fixed
+- **A checkbox's box sits level with its option.** Streamlit sets the box 4px under the top of its label,
+  which centres a 16px box on a 24px line; the family's options are 12px type on an 18px line, so the box hung
+  3.5px below its text and below the option's (?) mark. It now sits on the centre of the option's first line,
+  1px down, worked out from the option's type size, with the option's line height set to match; a toggle's
+  track moves the same way, and an option that wraps keeps its box on the first line.
+
+---
+
 ## [3.7.5] — 2026-12-16 — *Only closed sessions*
 ### Fixed
 - **A closing run started by hand keeps closing Reads.** The run read the panel's newest session, which at

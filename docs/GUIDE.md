@@ -180,7 +180,10 @@ seconds a target); a re-run of the same night writes nothing new.
 It needs one repository secret in Tattva, `TATTVA_STORE_TOKEN`, holding the same
 token as the app's `[storage] github_token` (Settings → Secrets and variables →
 Actions). The Actions tab shows each night's run and lets you start one by hand
-(Run workflow).
+(Run workflow). A run keeps Reads only for the last session every market has
+closed (the newest UTC day at least 22.5 hours old): on schedule that is the day
+just ending; by hand at another hour it is the day before, never a session Asia,
+or US futures after their evening reopen, is still trading.
 
 **Keeping it running.** The nightly run can go quiet three ways, and nothing in
 the app drives it, so two things guard it. GitHub disables a public

@@ -15,6 +15,13 @@ settled sessions are saved by the same fetch.
 Crypto never closes: its Read is taken about 22.5 hours into the UTC day's bar,
 and the row says so (``note``).
 
+A Read is kept only for a session every market has closed: the newest UTC day
+at least 22.5 hours old (``closed_through``). On schedule that is the day just
+ending; started by hand at any other hour it is the last day already closed
+everywhere, never the session Asia, or US futures after their evening reopen,
+is still trading (a run at 09:45 IST dated every Read to the new day, with US
+targets carrying the previous settle into it).
+
     python -m pipeline.closing            # needs TATTVA_STORE_REPO and TATTVA_STORE_TOKEN
 
 Exit status: 0 when every target's Read was kept (or was already kept), 1 when
@@ -41,6 +48,8 @@ from data.fetcher import (
     fetch_commodity_dataset,
     fetch_ohlcv,
     is_yfinance_ticker,
+    pack_mask,
+    unpack_mask,
 )
 from pipeline import ledger
 from pipeline.prep import config_for, fetch_window, prepare
@@ -49,14 +58,54 @@ from pipeline.verdict import breadth_at, compute_verdict, mula_asof
 
 CRYPTO_NOTE = "24x7: read about 22.5 hours into the UTC day's bar"
 
+#: How long after a UTC day begins every market has closed it: US futures
+#: settle by 22:00 UTC (21:00 in US summer time), Asia and India hours earlier,
+#: and a crypto bar is 22.5 hours old at the scheduled run.
+CLOSE_AFTER = pd.Timedelta(hours=22, minutes=30)
 
-def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None = None) -> dict:
-    """The closing Read of ``target`` on the panel ``df``: the app's run and verdict, as a ledger row."""
+
+def closed_through(now: pd.Timestamp | None = None) -> pd.Timestamp:
+    """The newest session every market has closed, as a naive date."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
+    return (now - CLOSE_AFTER).tz_localize(None).normalize()
+
+
+def settled_panel(df: pd.DataFrame, through: pd.Timestamp) -> pd.DataFrame:
+    """``df`` without the sessions after ``through``, its print mask cut to match."""
+    keep = (pd.to_datetime(df["DATE"]).dt.normalize() <= through).to_numpy()
+    if keep.all():
+        return df
+    out = df.loc[keep].copy()
+    mask = unpack_mask((df.attrs or {}).get("printed"), df.index)
+    if mask is not None:
+        out.attrs["printed"] = pack_mask(mask.loc[keep])
+    out.attrs["closed_through"] = str(through.date())
+    return out
+
+
+def _upto(ohlcv: pd.DataFrame | None, through: pd.Timestamp) -> pd.DataFrame | None:
+    if ohlcv is None or ohlcv.empty:
+        return ohlcv
+    ix = pd.DatetimeIndex(ohlcv.index)
+    ix = ix.tz_localize(None) if ix.tz is not None else ix
+    return ohlcv[(ix.normalize() <= through)]
+
+
+def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None = None,
+                through: pd.Timestamp | None = None) -> dict:
+    """The closing Read of ``target`` on the panel ``df``: the app's run and verdict, as a ledger row.
+
+    ``through`` (default: the panel's newest session) bounds the target's own
+    OHLCV the same way ``settled_panel`` bounds the panel.
+    """
     prep = prepare(df, target)
     ticker = CATALOGUE_TARGETS.get(target)
     ohlcv = None
     if is_yfinance_ticker(ticker):
         ohlcv = fetch_ohlcv([ticker], *fetch_window()).get(ticker)
+        if through is not None:
+            ohlcv = _upto(ohlcv, through)
     res = run_prepared(prep, df, ohlcv=ohlcv)
     horizon = config_for(target).forecast_horizon
     verdict = compute_verdict(signal=res.signal, target=target, horizon=horizon, prep=prep,
@@ -91,15 +140,19 @@ def main(targets=None) -> int:
         print(f"closing: no live panel ({err or source}); no Read is kept from a stale panel", file=sys.stderr)
         store.wait()
         return 1
-    print(f"closing: panel {df.shape[0]} sessions x {df.shape[1] - 1} series, "
-          f"fingerprint {df.attrs.get('panel_fingerprint')}, {time.monotonic() - t0:.0f}s")
-
     issued_at = pd.Timestamp.now(tz="UTC")
+    through = closed_through(issued_at)
+    newest = pd.to_datetime(df["DATE"]).max()
+    df = settled_panel(df, through)
+    print(f"closing: panel {df.shape[0]} sessions x {df.shape[1] - 1} series, "
+          f"fingerprint {df.attrs.get('panel_fingerprint')}, {time.monotonic() - t0:.0f}s; "
+          f"closed through {through:%Y-%m-%d}"
+          + (f" (left out the open session {newest:%Y-%m-%d})" if newest > through else ""))
     rows, failed = [], []
     for target in (targets or list(CATALOGUE_TARGETS)):
         t = time.monotonic()
         try:
-            row = closing_row(df, target, issued_at=issued_at)
+            row = closing_row(df, target, issued_at=issued_at, through=through)
             rows.append(row)
             print(f"closing: {target:<24} {row['date']:%Y-%m-%d}  {row['signal']!s:<14} "
                   f"osc {row['fvo']:+.2f}  {time.monotonic() - t:.0f}s")

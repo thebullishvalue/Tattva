@@ -9,6 +9,18 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.5] — 2026-12-16 — *Only closed sessions*
+### Fixed
+- **A closing run started by hand keeps closing Reads.** The run read the panel's newest session, which at
+  04:01 IST is the day just closed. Started by hand at 09:45 IST, the newest session was the new day: Asia
+  trading, and US futures, open since their evening restart, carrying the previous settle. All 28 Reads were
+  dated that open day and kept as closing Reads. The run now leaves out every session after the newest UTC day
+  at least 22.5 hours old (the panel, its print mask and each target's own bars alike), so a run at any hour
+  keeps the last session every market has closed. The same rule covers US summer time, when futures reopen at
+  22:00 UTC, before the scheduled 22:31.
+
+---
+
 ## [3.7.4] — 2026-12-15 — *Legends under the chart*
 ### Fixed
 - **Legends stay under the chart on a phone.** A legend was placed a fixed distance under the axis, in a 58px

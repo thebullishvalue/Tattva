@@ -448,3 +448,112 @@ def test_a_read_is_graded_on_final_values():
     assert g["after_pct"].iloc[0] == pytest.approx(10.0)       # 100 -> 110 over ten sessions
     assert g["hit"].iloc[0] is True and g["hit"].iloc[1] is False
     assert np.isnan(g["after_pct"].iloc[2]) and g["hit"].iloc[2] is None   # still pending
+
+
+# ── A series the source rescaled (a split) ────────────────────────────────
+
+def test_a_rescaled_series_is_found_and_a_revision_is_not(order):
+    p = _panel(days=60)
+    live = p.iloc[-20:].copy()
+    live["Gold"] = live["Gold"] / 2.0                        # a 2-for-1 split, applied to all history
+    live.iloc[-3:, 1] += 0.5                                 # Copper: a revision of the last sessions
+    assert fetcher._rescaled(_live(live), p.iloc[:-1]) == {"Gold": 0.5}
+
+
+def test_a_rescaled_series_is_read_over_the_whole_window(gh, order, monkeypatch):
+    p = _panel(days=60)
+    store.save("panel", p.iloc[:-1], background=False, seen=pd.Timestamp("2026-12-01", tz="UTC"))
+    _restart(gh)
+    split = p.copy()
+    split["Gold"] = split["Gold"] / 2.0
+    calls = []
+
+    def pull(start, end, force=False):
+        calls.append(pd.Timestamp(start))
+        return _live(split[split.index >= pd.Timestamp(start)]), None
+    monkeypatch.setattr(fetcher, "_assemble_dataset", pull)
+    monkeypatch.setattr(fetcher, "ARCHIVE_OVERLAP_DAYS", 30)
+    df, err = fetcher.fetch_commodity_dataset(p.index[0], p.index[-1])
+    store.wait()
+    assert len(calls) == 2 and calls[1] == p.index[0]          # the short pull, then the whole window
+    assert np.allclose(df["Gold"].to_numpy(), split["Gold"].to_numpy())   # one scale, no jump
+    assert df.attrs["archive"]["rescaled"] == {"Gold": 0.5}
+    _restart(gh)
+    assert np.allclose(store.archived("panel")["Gold"].to_numpy(), split["Gold"].iloc[:-1].to_numpy())
+
+
+def test_a_rescaled_series_is_carried_on_its_old_scale_when_the_whole_window_fails(gh, order, monkeypatch):
+    p = _panel(days=60)
+    store.save("panel", p.iloc[:-1], background=False, seen=pd.Timestamp("2026-12-01", tz="UTC"))
+    _restart(gh)
+    split = p.copy()
+    split["Gold"] = split["Gold"] / 2.0
+    short = pd.Timestamp(p.index[-1]) - pd.Timedelta(days=40)
+
+    def pull(start, end, force=False):
+        return (_live(split[split.index >= pd.Timestamp(start)]), None) if pd.Timestamp(start) > short else (None, "429")
+    monkeypatch.setattr(fetcher, "_assemble_dataset", pull)
+    monkeypatch.setattr(fetcher, "ARCHIVE_OVERLAP_DAYS", 30)
+    df, err = fetcher.fetch_commodity_dataset(p.index[0], p.index[-1])
+    store.wait()
+    gold = df["Gold"].to_numpy()
+    assert np.allclose(gold[:-1], p["Gold"].iloc[:-1].to_numpy())   # the stored scale throughout
+    assert "Gold" in df.attrs["archive"]["carried"]
+
+
+# ── Source errors: a print that jumps and snaps straight back ─────────────
+
+def _walk(days=300, cols=("A", "B", "C", "D", "E"), seed=7):
+    rng = np.random.default_rng(seed)
+    ix = pd.bdate_range("2025-01-01", periods=days, name="DATE")
+    return pd.DataFrame(100 * np.exp(np.cumsum(rng.normal(0, 0.005, (days, len(cols))), axis=0)),
+                        index=ix, columns=list(cols))
+
+
+def test_a_print_that_snaps_back_is_set_aside():
+    p = _walk()
+    bad = p.copy()
+    bad.iloc[200, 0] *= 0.82                                 # -18% for one session, as USD/ZAR on 15 Nov 2024
+    df = _live(bad)
+    out = fetcher.screen_glitches(df)
+    assert out.attrs["glitches"]["set_aside"] == [("A", str(p.index[200].date()))]
+    assert out["A"].iloc[200] == bad["A"].iloc[199]          # the previous print carried
+    assert out["A"].iloc[201] == bad["A"].iloc[201]
+    assert not fetcher.unpack_mask(out.attrs["printed"], out.index)["A"].iloc[200]
+    assert df["A"].iloc[200] == bad["A"].iloc[200]           # the input is untouched
+
+
+def test_a_move_that_stays_or_a_market_that_moves_together_is_kept():
+    p = _walk()
+    moved = p.copy()
+    moved.iloc[200:, 1] *= 0.82                              # a real fall: it does not come back
+    moved.iloc[150, :4] *= 0.85                              # four series lurch and recover together
+    out = fetcher.screen_glitches(_live(moved))
+    assert "glitches" not in out.attrs
+    assert out["B"].iloc[200] == moved["B"].iloc[200]
+
+
+def test_the_newest_print_is_only_named():
+    p = _walk()
+    p.iloc[-1, 2] *= 0.7
+    out = fetcher.screen_glitches(_live(p))
+    assert out.attrs["glitches"] == {"set_aside": [], "unconfirmed": [("C", str(p.index[-1].date()))]}
+    assert out["C"].iloc[-1] == p["C"].iloc[-1]
+
+
+def test_the_screen_and_the_rescale_are_said_in_words():
+    from core.config import ALL_TARGETS
+    from pipeline.freshness import freshness
+    from pipeline.prep import DATE_COL
+    target = next(iter(ALL_TARGETS))
+    days = pd.bdate_range(end="2026-12-14", periods=10)
+    df = pd.DataFrame({DATE_COL: days.strftime("%d-%m-%Y"), target: range(100, 110)})
+    df.attrs = {"source": "live", "archive": {"rescaled": {"UUP": 0.5}},
+                "glitches": {"set_aside": [("USD/ZAR", "2026-12-08"), ("USD/VND", "2019-03-04")],
+                             "unconfirmed": [("Copper", "2026-12-14")]}}
+    _, notes = freshness(df, target, today=pd.Timestamp("2026-12-15").date())
+    titles = {n["title"] for n in notes}
+    body = " ".join(n["body"] for n in notes)
+    assert {"Source errors set aside", "A newest print looks out of line", "The source rescaled a series"} <= titles
+    assert "USD/ZAR (08 Dec 2026)" in body and "USD/VND" not in body          # only the recent stretch
+    assert "UUP (x0.5)" in body and "Copper (14 Dec 2026)" in body and "1 print jumped" in body

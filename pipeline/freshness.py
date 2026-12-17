@@ -16,7 +16,7 @@ from core.config import (ALL_TARGETS, GLOBAL_MACRO_MAP, INDEX_TARGETS_MAP, MACRO
                          SESSION_FRESH_FLOOR, STALENESS_DAYS)
 from core.logger_config import console
 from data.calendars import is_session, session_mask, trading_days_behind
-from data.fetcher import REVISION_SESSIONS
+from data.fetcher import GLITCH_RECENT, GLITCH_SIGMAS, REVISION_SESSIONS
 
 from .prep import DATE_COL
 
@@ -149,6 +149,41 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         f"differently at the source, more than {REVISION_SESSIONS} sessions after they settled: "
                         f"{_r_preview}{_r_more}. The newest values are used; the archive keeps the earlier "
                         f"ones beside them, so every kept Read can still be replayed on what it read.",
+                    )
+                _resc = _arch.get("rescaled") or {}
+                if _resc:
+                    _notice(
+                        "info", "The source rescaled a series",
+                        f"The source now prints {', '.join(f'{k} (x{v:.4g})' for k, v in sorted(_resc.items()))} "
+                        f"on a new scale over its whole history (a split or a unit change). Its full history "
+                        f"was read again, so the series runs on one scale with no false jump; the archive "
+                        f"keeps the earlier values beside the new ones.",
+                    )
+
+                # Source errors (data.fetcher.screen_glitches): a print that
+                # jumped and snapped straight back is set aside; a large move on
+                # the newest print is named until the next session confirms it.
+                _gl = (df.attrs or {}).get("glitches") or {}
+                _recent = set(str(pd.Timestamp(d).date()) for d in _all_dates.sort_values()[-GLITCH_RECENT:])
+                _set = [(c, d) for c, d in _gl.get("set_aside", []) if d in _recent]
+                if _set:
+                    _notice(
+                        "info", "Source errors set aside",
+                        f"{_n(len(_set), 'print', 'prints')} jumped and snapped straight back the next session, "
+                        f"which a market does not do and a bad print does: "
+                        f"{', '.join(f'{c} ({_day(d)})' for c, d in _set[:5])}"
+                        f"{f' +{len(_set) - 5} more' if len(_set) > 5 else ''}. "
+                        f"{'It is' if len(_set) == 1 else 'They are'} treated as no print (the previous one is "
+                        f"carried); the source's value stays in the archive.",
+                    )
+                _unc = _gl.get("unconfirmed") or []
+                if _unc:
+                    _notice(
+                        "warning", "A newest print looks out of line",
+                        f"{', '.join(f'{c} ({_day(d)})' for c, d in _unc[:5])} moved more than "
+                        f"{int(2 * GLITCH_SIGMAS)} times {'its' if len(_unc) == 1 else 'their'} usual daily move on "
+                        f"the newest session, alone. It is used as printed; if the next session snaps it back, "
+                        f"it will be set aside as a source error. Read anything leaning on it with care.",
                     )
 
                 # Session completeness (exchange-aware): of the inputs whose market

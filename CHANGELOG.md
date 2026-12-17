@@ -9,6 +9,29 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.8.1] — 2026-12-17 — *One scale, no bad prints*
+### Fixed
+- **A series the source rescales is read again whole.** Each run pulls only the last 120 days live; when the
+  source restates a series' whole history (an ETF's split, a unit change), that stretch arrived on the new scale
+  and the stored history stayed on the old one, a false jump in every output reading the series. When the
+  oldest prints of the overlap all differ from the stored ones by one common factor, the whole window is read
+  once more, and a notice names the series and the factor. If that pull fails, the series is carried from the
+  archive on its old scale. On the live archive with UUP's stored history put on twice the scale, the factor
+  (0.5) was found and the largest daily move afterwards was 6.2%, against a false 69% without it; on the
+  archive as it is, nothing was found and the short pull stood.
+### Added
+- **Source errors are set aside.** A print that moves more than ten times the series' usual daily move (and at
+  least 1% for a price), is undone to within a tenth the next session, and does so with fewer than four other
+  series, is treated as no print, the previous one carried (`data.fetcher.screen_glitches`). Measured over the
+  archive since 2015: 92 prints, about seven a year, nearly all thin currency pairs (USD/VND 48, USD/BDT 11,
+  USD/TWD 11; USD/ZAR at -18% on 15 Nov 2024). Market-wide lurches (March 2020, crude below zero) are kept. The
+  store keeps the source's value and the screen runs on every panel built from it, so a replay sees the same
+  panel; the closing run and its replay still came back identical. Effect on today's Reads: Gold's oscillator
+  -1.77 to -1.65, Nifty 50's 1.05 to 0.97, no signal changed. The newest print cannot be confirmed: a move of
+  twice the threshold there is used, and named in a notice.
+
+---
+
 ## [3.8.0] — 2026-12-17 — *Every version kept*
 ### Changed
 - **The store keeps every version of every print.** A value the source revises is added beside the earlier one,

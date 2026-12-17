@@ -52,11 +52,12 @@ from data.calendars import resolve_exchange
 from data.fetcher import (
     _merge_archive,
     _panel_fingerprint,
+    _fetch_panel,
     _prints,
-    fetch_commodity_dataset,
     fetch_ohlcv,
     is_yfinance_ticker,
     pack_mask,
+    screen_glitches,
     unpack_mask,
 )
 from pipeline import ledger
@@ -139,7 +140,7 @@ def record_panel(asof, through: pd.Timestamp) -> pd.DataFrame | None:
     df = _merge_archive(None, prints, pd.Timestamp(EPOCH))
     if df is None or df.empty:
         return None
-    df = settled_panel(df, through)
+    df = screen_glitches(settled_panel(df, through))
     df.attrs["source"] = "record"
     df.attrs["panel_fingerprint"] = _panel_fingerprint(df.set_index("DATE"))
     return df
@@ -205,7 +206,7 @@ def main(targets=None) -> int:
         return 2
 
     t0 = time.monotonic()
-    df, err = fetch_commodity_dataset(*fetch_window())
+    df, err = _fetch_panel(*fetch_window())      # the source's prints, unscreened: what the store keeps
     source = str((df.attrs or {}).get("source")) if df is not None else None
     if df is None or source not in ("live", "cache"):
         print(f"closing: no live panel ({err or source}); no Read is kept from a stale panel", file=sys.stderr)

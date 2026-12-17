@@ -160,6 +160,22 @@ How a run uses it:
   and the archive keeps the earlier value beside it; a stored print fills every
   cell the pull has none for. A revision more than five sessions after the
   close is unusual, and a notice counts it.
+- **A series the source rescaled** (an ETF's split, a unit change: the source
+  restates the whole history) would arrive on the new scale over the live pull's
+  120 days while the stored history stays on the old one, a false jump in every
+  output that reads it. When the oldest prints of the overlap all differ from
+  the stored ones by one common factor, the whole window is read again once, so
+  the series runs on one scale; a notice names it. If that pull fails, the
+  series is carried from the archive on its old scale until the next run.
+- **Source errors are set aside.** Yahoo serves the odd bad print (USD/ZAR at
+  -18% on 15 Nov 2024, back the next session). A print that moves more than ten
+  times the series' usual daily move (and at least 1%), is undone to within a
+  tenth the next session, and does so alone (not with three or more other
+  series, as markets did in March 2020) is treated as no print, the previous one
+  carried. About seven a year since 2015, nearly all thin currency pairs. The
+  store keeps the source's value; the screen runs on every panel built from it,
+  the closing run's and a replay's included. A large move on the newest print
+  cannot be confirmed yet: it is used, and a notice names it.
 - **An instrument the pull missed** is carried from the archive (its own stored
   prints, carried forward only over the sessions it missed, for at most ten
   trading days) and named in a notice, rather than dropped from the panel. A

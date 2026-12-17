@@ -887,6 +887,36 @@ def _revising_from(lp: pd.DataFrame) -> pd.Timestamp | None:
                         else sessions[0])
 
 
+#: A source rescales a series' whole history at times (an ETF's split, a unit
+#: change). The short live pull then arrives on the new scale while the stored
+#: history before it is on the old one: a false jump where they meet, in every
+#: output that reads the series. It shows as the oldest prints of the overlap
+#: all differing from the stored ones by one common factor; a revision of a
+#: few sessions does not. Such a series is re-read over the whole window once.
+RESCALE_CHECK_PRINTS = 10       # the oldest overlap prints compared
+RESCALE_AGREEMENT = 1e-3        # each within this of the common factor
+RESCALE_MIN_CHANGE = 1e-3       # and the factor at least this far from 1
+
+
+def _rescaled(live: pd.DataFrame, arch: pd.DataFrame) -> dict[str, float]:
+    """``{series: factor}`` for each series the source has rescaled since the archive kept it."""
+    lp = _prints(live)
+    settled = lp.index[:-1].intersection(arch.index)
+    out: dict[str, float] = {}
+    for c in [c for c in lp.columns if c in arch.columns]:
+        a, b = arch.loc[settled, c], lp.loc[settled, c]
+        ok = a.notna() & b.notna() & (a != 0)
+        if int(ok.sum()) < RESCALE_CHECK_PRINTS:
+            continue
+        r = (b[ok] / a[ok]).to_numpy(dtype="float64")[:RESCALE_CHECK_PRINTS]
+        f = float(np.median(r))
+        if not np.isfinite(f) or f == 0 or abs(f - 1.0) < RESCALE_MIN_CHANGE:
+            continue
+        if np.all(np.abs(r / f - 1.0) <= RESCALE_AGREEMENT):
+            out[str(c)] = f
+    return out
+
+
 def _prints(df: pd.DataFrame) -> pd.DataFrame:
     """The model matrix's PRINTS: date-indexed, NaN wherever the source printed nothing."""
     vals = df.set_index(pd.DatetimeIndex(pd.to_datetime(df["DATE"])).rename("DATE")).drop(columns=["DATE"])
@@ -1003,7 +1033,103 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
     return out
 
 
+# ─── Source errors: a print that jumps and snaps straight back ─────────────
+# Yahoo serves occasional bad prints: USD/ZAR at -18% on 15 Nov 2024, back the
+# next session; USD/VND dipping 1-2% on a run of Mondays in 2021. A real move
+# does not undo itself to the tick a session later, and when markets do lurch
+# and recover (March 2020, crude below zero) they do it together. So a print is
+# set aside as a source error when it moves more than GLITCH_SIGMAS of the
+# series' usual daily move (and at least 1% for a price), the next print
+# reverses at least nine tenths of it, and fewer than GLITCH_CROWD series do
+# the same that session. Measured over the archive from 2015: about seven a
+# year, nearly all thin currency pairs. A set-aside print is treated as no
+# print (the previous one is carried); the store keeps the source's value, and
+# the screen is applied to every panel built from it, so a replay sees the
+# same panel. The newest print cannot be confirmed yet: a move of twice the
+# threshold there is only named, never changed.
+GLITCH_SIGMAS = 10.0
+GLITCH_RETURN = 0.1
+GLITCH_MIN_MOVE = 0.01
+GLITCH_CROWD = 4
+GLITCH_SCALE_WINDOW = 250
+GLITCH_RECENT = 20               # sessions a notice looks back over
+
+
+def _spikes(prints: pd.DataFrame) -> tuple[list[tuple[str, pd.Timestamp]], list[tuple[str, pd.Timestamp]]]:
+    """``(confirmed, unconfirmed)``: source errors to set aside, and newest prints to name."""
+    found, newest = [], []
+    for c in prints.columns:
+        s = prints[c].dropna()
+        if len(s) < 62:
+            continue
+        v = s.to_numpy(dtype="float64")
+        pos = bool((v > 0).all())
+        x = np.log(v) if pos else v
+        d = np.diff(x)
+        scale = (pd.Series(np.abs(d)).rolling(GLITCH_SCALE_WINDOW, min_periods=60).median()
+                 .shift(1).to_numpy() * 1.4826)
+        a, b, sc = d[:-1], d[1:], scale[:-1]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            big = np.isfinite(sc) & (sc > 0) & (np.abs(a) > GLITCH_SIGMAS * sc)
+            if pos:
+                big &= np.abs(a) >= GLITCH_MIN_MOVE
+            back = (np.sign(a) != np.sign(b)) & (np.abs(a + b) <= GLITCH_RETURN * np.abs(a))
+        for i in np.flatnonzero(big & back):
+            found.append((str(c), pd.Timestamp(s.index[i + 1])))
+        sl = scale[-1]
+        if np.isfinite(sl) and sl > 0 and abs(d[-1]) > 2 * GLITCH_SIGMAS * sl \
+                and (not pos or abs(d[-1]) >= GLITCH_MIN_MOVE):
+            newest.append((str(c), pd.Timestamp(s.index[-1])))
+    if found:
+        per_day = pd.Series([t for _, t in found]).value_counts()
+        found = [(c, t) for c, t in found if per_day[t] < GLITCH_CROWD]
+    if newest and len(newest) >= GLITCH_CROWD:
+        newest = []                  # the whole market moved
+    return found, newest
+
+
+def screen_glitches(df: pd.DataFrame | None) -> pd.DataFrame | None:
+    """The panel with confirmed source errors set aside (see GLITCH_SIGMAS)."""
+    if df is None or df.empty or "DATE" not in df.columns:
+        return df
+    prints = _prints(df)
+    found, newest = _spikes(prints)
+    if not found and not newest:
+        return df
+    out = df.copy()
+    out.attrs = dict(df.attrs)
+    if found:
+        ix = pd.DatetimeIndex(prints.index)
+        mask = unpack_mask(df.attrs.get("printed"), df.index)
+        for c, t in found:
+            col = prints[c]
+            pos = int(ix.get_loc(t))
+            prev = col.iloc[:pos].last_valid_index()
+            nxt = col.iloc[pos + 1:].first_valid_index()
+            stop = int(ix.get_loc(nxt)) if nxt is not None else len(ix)
+            fill = col.loc[prev] if prev is not None else np.nan
+            out.iloc[pos:stop, out.columns.get_loc(c)] = fill
+            if mask is not None and c in mask.columns:
+                mask.iloc[pos, mask.columns.get_loc(c)] = False
+        if mask is not None:
+            out.attrs["printed"] = pack_mask(mask)
+        out.attrs["panel_fingerprint"] = _panel_fingerprint(out.set_index("DATE"))
+    out.attrs["glitches"] = {"set_aside": [(c, str(t.date())) for c, t in found],
+                             "unconfirmed": [(c, str(t.date())) for c, t in newest]}
+    return out
+
+
 def fetch_commodity_dataset(
+    start_date: pd.Timestamp | str,
+    end_date: pd.Timestamp | str,
+    force: bool = False,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """The shared model matrix (:func:`_fetch_panel`), source errors set aside (:func:`screen_glitches`)."""
+    df, err = _fetch_panel(start_date, end_date, force=force)
+    return screen_glitches(df), err
+
+
+def _fetch_panel(
     start_date: pd.Timestamp | str,
     end_date: pd.Timestamp | str,
     force: bool = False,
@@ -1030,16 +1156,31 @@ def fetch_commodity_dataset(
              and arch.index.max() >= end - pd.Timedelta(days=ARCHIVE_FRESH_DAYS))
     live_from = arch.index.max() - pd.Timedelta(days=ARCHIVE_OVERLAP_DAYS) if short else start
     live, err = _assemble_dataset(live_from, end_date, force=force)
+    rescaled: dict[str, float] = {}
     if short and live is not None:
         grown = [c for c in live.columns if c != "DATE" and c not in arch.columns]
-        if grown:
-            log.info("Archive lacks %s: fetching the whole window live once.", grown)
-            live, err = _assemble_dataset(start, end_date, force=force)
+        rescaled = _rescaled(live, arch)
+        if grown or rescaled:
+            log.info("Archive lacks %s, source rescaled %s: fetching the whole window live once.",
+                     grown, rescaled)
+            full, full_err = _assemble_dataset(start, end_date, force=force)
+            if full is not None:
+                live, err = full, full_err
+            elif rescaled:
+                # The short pull stands, without the rescaled series: they are
+                # carried from the archive, one scale throughout, and named; the
+                # next run tries the whole window again.
+                keep = live.attrs
+                live = live.drop(columns=[c for c in rescaled if c in live.columns])
+                live.attrs = keep
+                rescaled = {}
     if live is None and arch.empty:
         return None, err
     if live is not None and str(live.attrs.get("source")) == "stale-snapshot" and not arch.empty:
         live = None                     # the archive is the better last-good copy
     df = _merge_archive(live, arch, start)
+    if df is not None and rescaled:
+        df.attrs.setdefault("archive", {})["rescaled"] = {k: v for k, v in rescaled.items() if k in df.columns}
     if df is None or df.empty:
         return None, err or "The archive and the live pull were both empty."
     if live is not None and len(df) > 1:

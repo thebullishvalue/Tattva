@@ -19,8 +19,9 @@ Each external call is wrapped with:
      frame says so (``attrs["source"] == "stale-snapshot"``).
   6. **The archive** — with a data repository configured (``data/store.py``),
      the panel's settled prints are restored from it, the live pull covers only
-     the recent stretch, and a stored print is never replaced
-     (:func:`fetch_commodity_dataset`, :func:`_merge_archive`).
+     the recent stretch, the source's newest print is used, and every earlier
+     value stays in the archive beside it (:func:`fetch_commodity_dataset`,
+     :func:`_merge_archive`).
 
 What the shared model matrix CONTAINS is decided by configuration, never by a
 session: it is the macro universe plus ``core.config.CATALOGUE_TARGETS``, the
@@ -868,18 +869,17 @@ ARCHIVE_OVERLAP_DAYS = 120
 #: the archive fills only what that pull lacks.
 ARCHIVE_FRESH_DAYS = 45
 
-#: Settled sessions the source may still revise. Yahoo keeps rewriting a
-#: futures session's bar for a day or more after the close (Gold's 16 Dec 2026
-#: print was 3700.3 at 08:10 IST the next day and 3638.8 later); a print kept
-#: the moment a session settled froze that first draft. The newest this many
-#: settled sessions, and the open one, follow the live pull, in the panel and
-#: in the archive; a print is fixed once it is older, and a revision after
-#: that is counted, not used.
+#: Settled sessions the source is still expected to revise. Yahoo keeps
+#: rewriting a futures session's bar for a day or more after the close (Gold's
+#: 16 Dec 2026 print was 3700.3 at 08:10 IST the next day and 3638.8 later).
+#: The newest value is always used and every earlier one is kept (data/store.py
+#: versions each print); a revision older than this many sessions is unusual,
+#: and is counted in a notice.
 REVISION_SESSIONS = 5
 
 
 def _revising_from(lp: pd.DataFrame) -> pd.Timestamp | None:
-    """The oldest session the live pull may still revise, or None without one."""
+    """The oldest session the source is still expected to revise, or None without a pull."""
     sessions = lp.index[lp.notna().any(axis=1)] if len(lp) else lp.index
     if not len(sessions):
         return None
@@ -907,11 +907,11 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
                    start: pd.Timestamp) -> pd.DataFrame | None:
     """The model matrix from the archive's prints and a live pull's.
 
-    A stored print older than the newest ``REVISION_SESSIONS`` settled
-    sessions is never replaced (a value once fixed is not revised); over those
-    sessions the live print wins, as the source is still settling them. A live
-    print fills every cell the archive has none for, which includes every
-    session since its last save. A column the live pull lacked entirely
+    The live print wins wherever it has one: the source's newest value is
+    used, and the archive keeps every earlier value beside it (each stamped
+    with when it was seen), so a past run's inputs can still be rebuilt. A
+    stored print fills every cell the live pull has none for, which includes
+    every session before the pull's window. A column the live pull lacked entirely
     (rate-limited) is carried from the archive while its last print is within
     ``STALE_BACKFILL_DAYS`` trading days of the frame's end and named in
     ``attrs["archive"]["carried"]``; older, it is left out. Unlike a snapshot
@@ -927,9 +927,9 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
     lp = _prints(live) if live is not None else pd.DataFrame(index=pd.DatetimeIndex([], name="DATE"))
     lp = lp[[c for c in lp.columns if c in allowed or c not in arch.columns]]
 
-    # Where both hold a print for a fixed session (older than the revision
-    # window) and they differ: the archive keeps its value; the count is said
-    # on the frame.
+    # Where both hold a print for a session older than the sessions the source
+    # is still settling, and they differ: an unusual revision, counted on the
+    # frame (the newest value is used either way).
     revise_from = _revising_from(lp)
     revisions: dict[str, int] = {}
     if len(lp) > 1 and not arch.empty:
@@ -945,11 +945,7 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
             per = diff.sum(axis=0)
             revisions = {c: int(n) for c, n in zip(both, per) if n}
 
-    prints = arch.combine_first(lp)
-    if revise_from is not None:
-        recent = lp[lp.index >= revise_from]
-        prints.loc[recent.index, recent.columns] = recent.combine_first(
-            prints.loc[recent.index, recent.columns])
+    prints = lp.combine_first(arch) if len(lp) else arch.copy()
     end = prints.index.max()
     stale = dict(attrs.get("stale_backfills") or {})
     carried: dict[str, str] = {}
@@ -1048,8 +1044,7 @@ def fetch_commodity_dataset(
         return None, err or "The archive and the live pull were both empty."
     if live is not None and len(df) > 1:
         settled = _prints(df).iloc[:-1]
-        rf = (df.attrs.get("archive") or {}).get("revising_from")
-        store.save("panel", settled, revise_from=pd.Timestamp(rf) if rf else None)
+        store.save("panel", settled)
     return df, None
 
 

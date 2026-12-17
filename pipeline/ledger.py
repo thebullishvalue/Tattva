@@ -209,6 +209,44 @@ def closing_notice(lag: dict | None) -> dict | None:
     }
 
 
+def graded(kept: pd.DataFrame, prints: pd.DataFrame | None = None) -> pd.DataFrame:
+    """``kept`` with each Read's outcome, measured on the source's FINAL values.
+
+    A Read is judged on what was known when it was issued (it is kept as
+    shown) and on what then happened, by the newest values the store holds:
+    ``final`` is the target's final print for the Read's session (the Read's
+    ``price`` may be a first draft the source later revised), ``after_pct``
+    the move from there over the Read's horizon in the target's own sessions
+    (NaN while that many have not passed), and ``hit`` whether a bullish or
+    bearish Read pointed the right way (None for a neutral one or a pending one).
+    """
+    out = kept.copy()
+    out["final"], out["after_pct"], out["hit"] = np.nan, np.nan, None
+    if prints is None:
+        prints = store.archived("panel") if store.store() is not None else None
+    if prints is None or prints.empty or out.empty:
+        return out
+    for i, r in out.iterrows():
+        if r["target"] not in prints.columns:
+            continue
+        s = prints[r["target"]].dropna()
+        d = pd.Timestamp(r["date"]).normalize()
+        pos = int(s.index.searchsorted(d, side="right")) - 1
+        if pos < 0 or s.index[pos] != d:
+            continue
+        out.at[i, "final"] = float(s.iloc[pos])
+        h = r.get("horizon")
+        if h is None or not np.isfinite(h) or pos + int(h) >= len(s):
+            continue
+        move = float(s.iloc[pos + int(h)]) / float(s.iloc[pos]) - 1.0
+        out.at[i, "after_pct"] = move * 100.0
+        if r.get("direction") == "bullish":
+            out.at[i, "hit"] = move > 0
+        elif r.get("direction") == "bearish":
+            out.at[i, "hit"] = move < 0
+    return out
+
+
 def history(target: str) -> pd.DataFrame:
     """The Reads kept for ``target``, oldest first; empty without a repository."""
     held = store.archived("reads") if store.store() is not None else None

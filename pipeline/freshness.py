@@ -146,9 +146,9 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                     _notice(
                         "info", "The source revised stored prints",
                         f"{_n(sum(_rev.values()), 'settled print now reads', 'settled prints now read')} "
-                        f"differently at the source: {_r_preview}{_r_more}. A print is fixed once it is "
-                        f"more than {REVISION_SESSIONS} sessions old; the archive keeps the value it had "
-                        f"then, so past readings do not move, and the source's later revision is not used.",
+                        f"differently at the source, more than {REVISION_SESSIONS} sessions after they settled: "
+                        f"{_r_preview}{_r_more}. The newest values are used; the archive keeps the earlier "
+                        f"ones beside them, so every kept Read can still be replayed on what it read.",
                     )
 
                 # Session completeness (exchange-aware): of the inputs whose market

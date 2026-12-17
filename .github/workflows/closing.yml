@@ -11,6 +11,10 @@
 # app uses (tattva-data only, Contents: Read and write). When the token expires,
 # runs fail with "cannot be read" and GitHub emails the failure; the app's
 # notice rail also says when the newest closing Read is three business days old.
+#
+# Each run also replays one Read kept by an earlier run (pipeline/replay.py) and
+# fails with exit status 3 when it does not come back identical; the night's
+# Reads are kept either way, and GitHub emails the failure.
 
 name: Closing run
 

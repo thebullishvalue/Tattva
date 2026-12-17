@@ -85,7 +85,7 @@ def test_a_restart_restores_exactly_what_was_saved(gh):
     assert months == ["2026-10", "2026-11", "2026-12"]
     _restart(gh)
     back = store.archived("panel")
-    pd.testing.assert_frame_equal(back, store.KINDS["panel"].tidy(p), check_freq=False)
+    pd.testing.assert_frame_equal(back, store._tidy_panel(p), check_freq=False)
 
 
 def test_only_the_months_that_changed_are_uploaded(gh):
@@ -97,14 +97,53 @@ def test_only_the_months_that_changed_are_uploaded(gh):
     assert gh.puts == n + 1
 
 
-def test_a_stored_print_is_never_replaced(gh):
+def test_a_revised_print_is_kept_beside_the_first(gh):
     p = _panel()
-    store.save("panel", p, background=False)
+    t0, t1 = pd.Timestamp("2026-12-01 10:00", tz="UTC"), pd.Timestamp("2026-12-02 10:00", tz="UTC")
+    store.save("panel", p, background=False, seen=t0)
     revised = p.copy()
     revised.loc[revised.index[3], "Gold"] += 5.0                     # the source now reads a past print differently
-    assert store.save("panel", revised, background=False) == []
+    assert store.save("panel", revised, background=False, seen=t1) == ["2026-10"]
     _restart(gh)
+    assert store.archived("panel")["Gold"].iloc[3] == revised["Gold"].iloc[3]          # the newest is used
+    assert store.archived("panel", asof=t0)["Gold"].iloc[3] == p["Gold"].iloc[3]       # what a run at t0 read
+    assert store.archived("panel", asof=t0 - pd.Timedelta(hours=1)).empty              # nothing seen yet
+    v = store.versions("panel")
+    assert len(v[(v["DATE"] == p.index[3]) & (v["series"] == "Gold")]) == 2
+    assert len(v) == p.notna().sum().sum() + 1
+
+
+def test_the_same_values_again_write_nothing_and_a_revert_is_a_version(gh):
+    p = _panel()
+    t0 = pd.Timestamp("2026-12-01", tz="UTC")
+    store.save("panel", p, background=False, seen=t0)
+    assert store.save("panel", p, background=False) == []
+    rev = p.copy()
+    rev.loc[rev.index[3], "Gold"] += 5.0
+    store.save("panel", rev, background=False, seen=t0 + pd.Timedelta(days=1))
+    assert store.save("panel", p, background=False, seen=t0 + pd.Timedelta(days=2)) == ["2026-10"]
     assert store.archived("panel")["Gold"].iloc[3] == p["Gold"].iloc[3]
+    assert store.archived("panel", asof=t0 + pd.Timedelta(days=1))["Gold"].iloc[3] == rev["Gold"].iloc[3]
+
+
+def test_a_month_from_before_versions_reads_as_known_from_the_start(gh):
+    p = _panel()
+    legacy = (p.rename_axis(index="DATE", columns="series").stack().rename("value").reset_index())
+    import io
+    for m in ("2026-10", "2026-11", "2026-12"):
+        part = legacy[legacy["DATE"].dt.strftime("%Y-%m") == m]
+        b = io.BytesIO()
+        part.to_parquet(b, index=False)
+        gh.files[f"archive/panel/{m}.parquet"] = b.getvalue()
+    _restart(gh)
+    pd.testing.assert_frame_equal(store.archived("panel", asof="2000-01-01"), store._tidy_panel(p),
+                                  check_freq=False)
+    rev = p.copy()
+    rev.loc[rev.index[-1], "Gold"] += 1.0
+    assert store.save("panel", rev, background=False) == ["2026-12"]   # the one change, as a version
+    _restart(gh)
+    assert store.archived("panel")["Gold"].iloc[-1] == rev["Gold"].iloc[-1]
+    assert store.archived("panel", asof="2000-01-01")["Gold"].iloc[-1] == p["Gold"].iloc[-1]
 
 
 def test_a_print_fills_a_cell_the_store_had_none_for(gh):
@@ -178,13 +217,23 @@ def test_the_merge_rebuilds_the_live_frame_from_an_older_archive(order):
     assert got.attrs["archive"]["revisions"] == {}
 
 
-def test_the_archive_keeps_its_print_and_counts_the_revision(order):
+def test_the_newest_print_is_used_and_an_old_revision_is_counted(order):
     p = _panel(days=60)
     rev = p.copy()
-    rev.iloc[-10, 0] += 1.0
-    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-5], p.index[0])
-    assert got["Gold"].iloc[-10] == p["Gold"].iloc[-10]
+    rev.iloc[-3, 0] += 1.0                                   # two sessions back: still settling
+    rev.iloc[-10, 0] += 1.0                                  # nine back: unusual
+    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-1], p.index[0])
+    assert got["Gold"].iloc[-3] == rev["Gold"].iloc[-3]
+    assert got["Gold"].iloc[-10] == rev["Gold"].iloc[-10]
     assert got.attrs["archive"]["revisions"] == {"Gold": 1}
+
+
+def test_a_session_the_pull_lacks_keeps_the_stored_print(order):
+    p = _panel(days=60)
+    rev = p.copy()
+    rev.iloc[-2, 1] = np.nan                                 # the pull has no Copper print that session
+    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-1], p.index[0])
+    assert got["Copper"].iloc[-2] == p["Copper"].iloc[-2]
 
 
 def test_a_column_the_pull_missed_is_carried_and_named(order):
@@ -347,65 +396,35 @@ def test_a_stopped_closing_run_is_said_on_every_page():
     assert note["kind"] == "warning" and "11 Dec 2026" in note["body"] and "TATTVA_STORE_TOKEN" in note["body"]
 
 
-# ── The revision window: the newest settled sessions follow the source ─────
+# ── Versions across servers and through the fetch ──────────────────────────
 
-def test_a_print_still_settling_follows_the_source_and_is_not_counted(order):
-    p = _panel(days=60)
-    rev = p.copy()
-    rev.iloc[-3, 0] += 1.0                                   # two sessions back: inside the window
-    rev.iloc[-10, 0] += 1.0                                  # nine back: fixed
-    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-1], p.index[0])
-    assert got["Gold"].iloc[-3] == rev["Gold"].iloc[-3]
-    assert got["Gold"].iloc[-10] == p["Gold"].iloc[-10]
-    assert got.attrs["archive"]["revisions"] == {"Gold": 1}
-    assert got.attrs["archive"]["revising_from"] == str(p.index[-1 - fetcher.REVISION_SESSIONS].date())
-
-
-def test_a_session_the_pull_lacks_keeps_the_stored_print_inside_the_window(order):
-    p = _panel(days=60)
-    rev = p.copy()
-    rev.iloc[-2, 1] = np.nan                                 # the pull has no Copper print that session
-    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-1], p.index[0])
-    assert got["Copper"].iloc[-2] == p["Copper"].iloc[-2]
-
-
-def test_the_store_replaces_a_print_still_settling_and_keeps_a_fixed_one(gh):
-    p = _panel()
-    store.save("panel", p, background=False)
-    rev = p.copy()
-    rev.loc[rev.index[-2], "Gold"] += 5.0                    # inside the window
-    rev.loc[rev.index[3], "Gold"] += 5.0                     # long settled
-    rev.loc[rev.index[-3], "Copper"] = np.nan                # no print now: the stored one stays
-    assert store.save("panel", rev, background=False, revise_from=p.index[-6]) == ["2026-12"]
-    _restart(gh)
-    back = store.archived("panel")
-    assert back["Gold"].iloc[-2] == rev["Gold"].iloc[-2]
-    assert back["Gold"].iloc[3] == p["Gold"].iloc[3]
-    assert back["Copper"].iloc[-3] == p["Copper"].iloc[-3]
-
-
-def test_a_conflict_keeps_the_window_rule(gh):
+def test_two_servers_revising_the_same_month_keep_every_version(gh):
     p = _panel(cols=("Gold", "Copper"))
-    store.save("panel", p.iloc[:-1], background=False)
+    t0 = pd.Timestamp("2026-12-01", tz="UTC")
+    store.save("panel", p, background=False, seen=t0)
     a_state = dict(store._state)                              # server A, as it stood
     _restart(gh)
     store.archived("panel")
-    store.save("panel", p, background=False)                  # server B adds the newest session
+    b = p.copy()
+    b.loc[b.index[-2], "Gold"] += 1.0
+    store.save("panel", b, background=False, seen=t0 + pd.Timedelta(hours=1))   # B revises
     store._state.clear()
-    store._state.update(a_state)                              # A, on the old sha, holds a revision
-    rev = p.iloc[:-1].copy()
-    rev.loc[rev.index[-1], "Gold"] += 5.0
-    store.save("panel", rev, background=False, revise_from=p.index[-6])
+    store._state.update(a_state)                              # A, on the old sha, revises again later
+    a = p.copy()
+    a.loc[a.index[-2], "Gold"] += 2.0
+    store.save("panel", a, background=False, seen=t0 + pd.Timedelta(hours=2))
     assert store._state["panel"].error is None
     _restart(gh)
-    back = store.archived("panel")
-    assert len(back) == len(p)                                # B's session kept
-    assert back["Gold"].iloc[-2] == rev["Gold"].iloc[-1]      # A's revision kept
+    assert store.archived("panel")["Gold"].iloc[-2] == a["Gold"].iloc[-2]
+    assert store.archived("panel", asof=t0 + pd.Timedelta(hours=1))["Gold"].iloc[-2] == b["Gold"].iloc[-2]
+    v = store.versions("panel")
+    assert len(v[(v["DATE"] == p.index[-2]) & (v["series"] == "Gold")]) == 3
 
 
-def test_the_dataset_saves_with_the_window(gh, order, monkeypatch):
+def test_the_dataset_uses_and_keeps_the_newest_print(gh, order, monkeypatch):
     p = _panel(days=60)
-    store.save("panel", p.iloc[:-1], background=False)
+    t0 = pd.Timestamp("2026-12-01", tz="UTC")
+    store.save("panel", p.iloc[:-1], background=False, seen=t0)
     _restart(gh)
     rev = p.copy()
     rev.iloc[-3, 0] += 1.0
@@ -415,3 +434,17 @@ def test_the_dataset_saves_with_the_window(gh, order, monkeypatch):
     assert err is None and df["Gold"].iloc[-3] == rev["Gold"].iloc[-3]
     _restart(gh)
     assert store.archived("panel").loc[p.index[-3], "Gold"] == rev["Gold"].iloc[-3]
+    assert store.archived("panel", asof=t0).loc[p.index[-3], "Gold"] == p["Gold"].iloc[-3]
+
+
+def test_a_read_is_graded_on_final_values():
+    ix = pd.bdate_range("2026-12-01", periods=15, name="DATE")
+    prints = pd.DataFrame({"Gold": np.arange(100.0, 115.0)}, index=ix)
+    kept = pd.DataFrame({"target": ["Gold", "Gold", "Gold"], "date": [ix[0], ix[2], ix[10]],
+                         "price": [99.0, 102.0, 110.0], "horizon": [10.0, 10.0, 10.0],
+                         "direction": ["bullish", "bearish", "bullish"]})
+    g = ledger.graded(kept, prints)
+    assert g["final"].tolist() == [100.0, 102.0, 110.0]        # the final print, not the draft the Read saw
+    assert g["after_pct"].iloc[0] == pytest.approx(10.0)       # 100 -> 110 over ten sessions
+    assert g["hit"].iloc[0] is True and g["hit"].iloc[1] is False
+    assert np.isnan(g["after_pct"].iloc[2]) and g["hit"].iloc[2] is None   # still pending

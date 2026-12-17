@@ -9,6 +9,34 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.8.0] — 2026-12-17 — *Every version kept*
+### Changed
+- **The store keeps every version of every print.** A value the source revises is added beside the earlier one,
+  each stamped with when it was first seen, instead of one value per cell. The newest value is what every run
+  uses, at any age: the five-session window of 3.7.8 and the rule that a stored print is never replaced are
+  gone, and so is the trade between current data and stable history. The values seen by any past moment are read
+  back exactly (`store.archived(kind, asof=...)`). A month written before 3.8.0 holds one value per cell, read as
+  known from the start, and gains stamps as it is next saved. Revisions add a row each (45 on a day like
+  16 Dec 2026, against about 2,100 prints a month).
+- **The closing run reads only what it keeps.** It stores the panel's prints through the closed session and
+  each target's own bars (new: `archive/ohlcv/YYYY-MM.parquet`, versioned the same way, about 0.9 MB from 2015),
+  then computes every Read from the store's view at that moment (`record_panel`), never from the live frames.
+- **"The source revised stored prints"** now counts only revisions more than five sessions after the close, and
+  says the newest values are used and the earlier ones kept.
+### Added
+- **Replay.** `python -m pipeline.replay TARGET DATE` rebuilds a kept closing Read from the values seen by its
+  `issued_at`. Each night the closing run replays one Read kept by an earlier run of the same version, a
+  different target each night, and fails the workflow (exit status 3; the Reads are still kept) if it does not
+  come back identical. Measured before building it: the engines return identical Reads from identical inputs,
+  across processes and hash seeds. On the live archive, five closing Reads replayed identically in a fresh
+  process, and again after Gold, Copper and Silver were revised by 1% on the Reads' session.
+- **Grading on final values.** `ledger.graded` measures each kept Read against the source's final prints: the
+  final print of its session, the move over its horizon in the target's own sessions, and whether a bullish or
+  bearish Read pointed the right way. The System page's ledger adds Final, After % and Right, and Since % now
+  runs from the final print (the 15 Dec Gold Read saw 3717.9; the session's final print is 3738.1).
+
+---
+
 ## [3.7.8] — 2026-12-17 — *Prints still settling*
 ### Fixed
 - **The newest sessions follow the source until they settle.** A print was kept the moment its session counted

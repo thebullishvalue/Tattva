@@ -131,6 +131,14 @@ repository** (`data/store.py`):
   (`archive/panel/YYYY-MM.parquet`, about 25 KB each; about 4 MB from 2015). A
   cell is a value the source printed that session; a fill is never stored as a
   print. Every session but the newest is saved after a run, in the background.
+  **Every version is kept**: when the source revises a print, the new value is
+  added beside the old one, each stamped with when it was first seen (a month
+  from before 3.8.0 holds one value per cell, counted as known from the start).
+  The newest value is what every run uses; the values seen by any past moment
+  can be read back exactly.
+- **Each target's own bars** (`archive/ohlcv/YYYY-MM.parquet`, about 5 KB a
+  month), as the closing run read them, versioned the same way: Swayam's input,
+  kept so that a closing Read can be replayed.
 - **A ledger of the Read** (`archive/reads/YYYY-MM.parquet`): one row per
   session and catalogue target, the Read the Overview showed (valuation state
   and oscillator, the signal, whether it was licensed, Swayam's breadth, the
@@ -146,12 +154,12 @@ How a run uses it:
   mirror under `~/.cache/tattva/archive`, reads none). The live pull then starts
   120 days before the archive's last session rather than in 2015, and the two
   are merged.
-- **A settled print is fixed once it is five sessions old.** Yahoo keeps
-  rewriting a futures session's bar for a day or more after the close, so the
-  newest five settled sessions (and the open one) follow the live pull, in the
-  panel and in the archive. Older, a stored print is never replaced: where the
-  source now reads it differently, the archive's value is kept and a notice
-  counts the revisions. A live print fills every cell the archive has none for.
+- **The newest print is used.** Yahoo keeps rewriting a futures session's bar
+  for a day or more after the close (Gold's 16 Dec 2026 print read 3700.3 the
+  next morning and 3638.8 later). Wherever the live pull has a print it wins,
+  and the archive keeps the earlier value beside it; a stored print fills every
+  cell the pull has none for. A revision more than five sessions after the
+  close is unusual, and a notice counts it.
 - **An instrument the pull missed** is carried from the archive (its own stored
   prints, carried forward only over the sessions it missed, for at most ten
   trading days) and named in a notice, rather than dropped from the panel. A
@@ -179,6 +187,24 @@ not reached keeps the last Read the app showed (`issued_by = "app"`). Crypto
 never closes; its closing Read is taken about 22.5 hours into the UTC day's bar,
 and the row's `note` says so. A run takes about twelve minutes (about 22
 seconds a target); a re-run of the same night writes nothing new.
+
+**Replaying a Read.** The closing run first keeps what it is about to read (the
+panel's prints through the closed session and each target's bars), then
+computes every Read from the store's view at that moment, never from the live
+frames. So any closing Read can be rebuilt later, exactly, from the values seen
+by its `issued_at`, however the source has revised them since
+(`python -m pipeline.replay Gold 2026-12-16`). Each night the run replays one
+Read kept by an earlier run of the same version, a different target each night,
+and fails the workflow (exit status 3; the Reads are still kept) if it does not
+come back identical: the stored record and the Read disagree, or an engine is
+not deterministic, and either is worth knowing the next morning.
+
+**Grading a Read.** A Read is judged on what was known when it was issued and
+on what then happened. It is kept as shown, draft prices and all; its outcome
+is measured on the source's final values. On the System page, Price is what the
+Read saw, Final the session's final print, Since % and After % (the move over
+the Read's horizon, blank until it has passed) run from Final, and Right says
+whether a bullish or bearish Read pointed the right way.
 
 It needs one repository secret in Tattva, `TATTVA_STORE_TOKEN`, holding the same
 token as the app's `[storage] github_token` (Settings → Secrets and variables →

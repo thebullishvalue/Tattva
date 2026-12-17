@@ -24,9 +24,14 @@ targets carrying the previous settle into it).
 
     python -m pipeline.closing            # needs TATTVA_STORE_REPO and TATTVA_STORE_TOKEN
 
-Exit status: 0 when every target's Read was kept (or was already kept), 1 when
-the panel or any target failed or the save did not land, 2 when no data
-repository is configured or it cannot be read. ``.github/workflows/closing.yml``
+Exit status: 0 when every target's Read was kept (or was already kept) and the
+nightly replay matched, 1 when the panel or any target failed or a save did not
+land, 2 when no data repository is configured or it cannot be read, 3 when a
+kept Read did not come back identical from its stored inputs (``pipeline.replay``).
+
+Every Read is computed from the store, not from the live frames: the run keeps
+the panel's prints and each target's bars, then reads them back as they stood
+at that moment (``record_panel``), so any kept Read can be rebuilt exactly. ``.github/workflows/closing.yml``
 runs it on schedule.
 """
 
@@ -40,11 +45,14 @@ os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.path.expanduser("~"), "
 
 import pandas as pd
 
-from core.config import CATALOGUE_TARGETS, VERSION
+from core.config import CATALOGUE_TARGETS, EPOCH, VERSION
 from core.logger_config import console
 from data import store
 from data.calendars import resolve_exchange
 from data.fetcher import (
+    _merge_archive,
+    _panel_fingerprint,
+    _prints,
     fetch_commodity_dataset,
     fetch_ohlcv,
     is_yfinance_ticker,
@@ -84,6 +92,65 @@ def settled_panel(df: pd.DataFrame, through: pd.Timestamp) -> pd.DataFrame:
     return out
 
 
+# ── The record: what the closing run reads is what it keeps ────────────────
+# The closing run stores the panel's prints and each target's bars, then
+# computes every Read from the store's view as of that moment, never from the
+# live frames directly. A Read's inputs are therefore exactly the stored
+# values seen by its ``issued_at``, and ``pipeline.replay`` rebuilds them at
+# any later time, whatever the source has revised since.
+
+OHLCV_FIELDS = ("Open", "High", "Low", "Close", "Adj Close", "Volume", "Dividends", "Stock Splits")
+
+
+def ohlcv_wide(bars: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Targets' bars as one wide frame, a column per ``"<ticker>|<field>"``."""
+    parts = []
+    for ticker, b in bars.items():
+        if b is None or b.empty:
+            continue
+        ix = pd.DatetimeIndex(b.index)
+        f = b.copy()
+        f.index = (ix.tz_localize(None) if ix.tz is not None else ix).normalize()
+        f = f[[c for c in OHLCV_FIELDS if c in f.columns]].apply(pd.to_numeric, errors="coerce")
+        f.columns = [f"{ticker}|{c}" for c in f.columns]
+        parts.append(f[~f.index.duplicated(keep="last")])
+    return pd.concat(parts, axis=1) if parts else pd.DataFrame()
+
+
+def ohlcv_of(wide: pd.DataFrame | None, ticker: str | None) -> pd.DataFrame | None:
+    """One target's bars from the wide frame, as ``fetch_ohlcv`` shapes them; None without any."""
+    if wide is None or wide.empty or not ticker:
+        return None
+    cols = [c for c in wide.columns if c.split("|", 1)[0] == ticker]
+    if not cols:
+        return None
+    f = wide[cols].dropna(how="all")
+    f.columns = [c.split("|", 1)[1] for c in cols]
+    f = f[[c for c in OHLCV_FIELDS if c in f.columns]]
+    f.index = pd.DatetimeIndex(f.index, name="Date")
+    return f if not f.empty else None
+
+
+def record_panel(asof, through: pd.Timestamp) -> pd.DataFrame | None:
+    """The model matrix built from the stored prints seen by ``asof``, through ``through``."""
+    prints = store.archived("panel", asof=asof)
+    if prints is None or prints.empty:
+        return None
+    df = _merge_archive(None, prints, pd.Timestamp(EPOCH))
+    if df is None or df.empty:
+        return None
+    df = settled_panel(df, through)
+    df.attrs["source"] = "record"
+    df.attrs["panel_fingerprint"] = _panel_fingerprint(df.set_index("DATE"))
+    return df
+
+
+def record_bars(asof, through: pd.Timestamp) -> pd.DataFrame | None:
+    """Every target's stored bars seen by ``asof``, through ``through``, wide."""
+    wide = store.archived("ohlcv", asof=asof)
+    return None if wide is None else wide[wide.index <= through]
+
+
 def _upto(ohlcv: pd.DataFrame | None, through: pd.Timestamp) -> pd.DataFrame | None:
     if ohlcv is None or ohlcv.empty:
         return ohlcv
@@ -92,20 +159,24 @@ def _upto(ohlcv: pd.DataFrame | None, through: pd.Timestamp) -> pd.DataFrame | N
     return ohlcv[(ix.normalize() <= through)]
 
 
+_FETCH = object()
+
+
 def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None = None,
-                through: pd.Timestamp | None = None) -> dict:
+                through: pd.Timestamp | None = None, ohlcv=_FETCH) -> dict:
     """The closing Read of ``target`` on the panel ``df``: the app's run and verdict, as a ledger row.
 
-    ``through`` (default: the panel's newest session) bounds the target's own
-    OHLCV the same way ``settled_panel`` bounds the panel.
+    ``ohlcv`` is the target's own bars (None: it has none); left out, they are
+    fetched live, bounded by ``through`` the way ``settled_panel`` bounds the panel.
     """
     prep = prepare(df, target)
     ticker = CATALOGUE_TARGETS.get(target)
-    ohlcv = None
-    if is_yfinance_ticker(ticker):
-        ohlcv = fetch_ohlcv([ticker], *fetch_window()).get(ticker)
-        if through is not None:
-            ohlcv = _upto(ohlcv, through)
+    if ohlcv is _FETCH:
+        ohlcv = None
+        if is_yfinance_ticker(ticker):
+            ohlcv = fetch_ohlcv([ticker], *fetch_window()).get(ticker)
+            if through is not None:
+                ohlcv = _upto(ohlcv, through)
     res = run_prepared(prep, df, ohlcv=ohlcv)
     horizon = config_for(target).forecast_horizon
     verdict = compute_verdict(signal=res.signal, target=target, horizon=horizon, prep=prep,
@@ -140,19 +211,46 @@ def main(targets=None) -> int:
         print(f"closing: no live panel ({err or source}); no Read is kept from a stale panel", file=sys.stderr)
         store.wait()
         return 1
-    issued_at = pd.Timestamp.now(tz="UTC")
-    through = closed_through(issued_at)
+    store.wait()                                   # the fetch's own save of settled sessions
+    through = closed_through(pd.Timestamp.now(tz="UTC"))
     newest = pd.to_datetime(df["DATE"]).max()
-    df = settled_panel(df, through)
-    print(f"closing: panel {df.shape[0]} sessions x {df.shape[1] - 1} series, "
-          f"fingerprint {df.attrs.get('panel_fingerprint')}, {time.monotonic() - t0:.0f}s; "
-          f"closed through {through:%Y-%m-%d}"
+    cut = settled_panel(df, through)
+    print(f"closing: live panel {cut.shape[0]} sessions x {cut.shape[1] - 1} series, "
+          f"{time.monotonic() - t0:.0f}s; closed through {through:%Y-%m-%d}"
           + (f" (left out the open session {newest:%Y-%m-%d})" if newest > through else ""))
+
+    # Keep what this run reads, then read only what was kept.
+    targets = list(targets or CATALOGUE_TARGETS)
+    bars = {}
+    for target in targets:
+        ticker = CATALOGUE_TARGETS.get(target)
+        if is_yfinance_ticker(ticker) and ticker not in bars:
+            got = _upto(fetch_ohlcv([ticker], *fetch_window()).get(ticker), through)
+            if got is not None and not got.empty:
+                bars[ticker] = got
+    kept_panel = store.save("panel", _prints(cut), background=False)
+    kept_bars = store.save("ohlcv", ohlcv_wide(bars), background=False) if bars else []
+    if store.status().get("error"):
+        print(f"closing: the record did not land ({store.status()['error']}); no Read is kept",
+              file=sys.stderr)
+        return 1
+    print(f"closing: kept panel months {kept_panel or 'none new'}, bars months "
+          f"{(kept_bars[:3] + ['...'] if len(kept_bars) > 3 else kept_bars) or 'none new'}")
+
+    issued_at = pd.Timestamp.now(tz="UTC")
+    rec = record_panel(issued_at, through)
+    wide = record_bars(issued_at, through)
+    if rec is None:
+        print("closing: the stored record is empty; no Read is kept", file=sys.stderr)
+        return 1
+    print(f"closing: record {rec.shape[0]} sessions x {rec.shape[1] - 1} series, "
+          f"fingerprint {rec.attrs.get('panel_fingerprint')}")
     rows, failed = [], []
-    for target in (targets or list(CATALOGUE_TARGETS)):
+    for target in targets:
         t = time.monotonic()
         try:
-            row = closing_row(df, target, issued_at=issued_at, through=through)
+            row = closing_row(rec, target, issued_at=issued_at, through=through,
+                              ohlcv=ohlcv_of(wide, CATALOGUE_TARGETS.get(target)))
             rows.append(row)
             print(f"closing: {target:<24} {row['date']:%Y-%m-%d}  {row['signal']!s:<14} "
                   f"osc {row['fvo']:+.2f}  {time.monotonic() - t:.0f}s")
@@ -168,7 +266,19 @@ def main(targets=None) -> int:
     if status.get("error"):
         print(f"closing: the save did not land ({status['error']})", file=sys.stderr)
         return 1
-    return 1 if failed else 0
+    if failed:
+        return 1
+
+    # Prove it: replay one kept Read on the stored values it read.
+    from pipeline import replay
+    check = replay.nightly_check(issued_at)
+    print(f"closing: replay {check['message']}")
+    return REPLAY_MISMATCH if check["mismatch"] else 0
+
+
+#: Exit status when a kept Read did not come back identical from its stored
+#: inputs: the Reads are kept, but the workflow fails so the owner is told.
+REPLAY_MISMATCH = 3
 
 
 if __name__ == "__main__":

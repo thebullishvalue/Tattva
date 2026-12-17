@@ -20,7 +20,10 @@ So, as Vyāpti keeps NSE's archive and Nivesa its book, the repository holds:
 
   * ``<path>/panel/YYYY-MM.parquet`` — the model matrix's settled PRINTS (a
     cell is a value the source printed that session; NaN where it printed
-    nothing, so a fill is never stored as a print), one file per month.
+    nothing, so a fill is never stored as a print), every version of each,
+    one file per month.
+  * ``<path>/ohlcv/YYYY-MM.parquet`` — each catalogue target's own bars, as
+    the closing run read them, versioned the same way.
   * ``<path>/reads/YYYY-MM.parquet`` — one row per (session, target): the
     closing run's Read of that session, or else the last Read the app showed.
 
@@ -35,10 +38,12 @@ Mechanics:
     the background, so a run never waits on GitHub.
   * Every upload names the sha it last saw. If the stored file moved meanwhile
     (another server saved first) GitHub refuses; the two are merged with the
-    kind's own rule and the merge is uploaded. **Nothing stored is replaced by
-    less**: a stored print is never overwritten (a value once published is not
-    revised); a Read for a session is replaced only by a later Read of the
-    same session, and a closing Read only by a later closing Read.
+    kind's own rule and the merge is uploaded. **Nothing stored is lost**: a
+    print the source revises is kept beside its earlier value, each stamped
+    with when it was first seen, so the newest value is always used and the
+    values any past run read can be rebuilt exactly (``archived(kind, asof)``);
+    a Read for a session is replaced only by a later Read of the same session,
+    and a closing Read only by a later closing Read.
 
 Without settings (no repository or token) nothing here runs: the app behaves
 exactly as it did. Nothing here imports Streamlit; ``app.py`` reads the
@@ -49,7 +54,6 @@ environment.
 from __future__ import annotations
 
 import base64
-import functools
 import hashlib
 import io
 import logging
@@ -165,6 +169,7 @@ class Kind:
     combine: Callable[[pd.DataFrame, pd.DataFrame], pd.DataFrame]   # (stored, ours) -> merged
     dates: Callable[[pd.DataFrame], pd.DatetimeIndex]     # each row's session date
     describe: Callable[[pd.DataFrame], str]               # for the commit message
+    versioned: bool = False                               # every value kept with when it was first seen
 
 
 def _tidy_panel(frame: pd.DataFrame) -> pd.DataFrame:
@@ -180,24 +185,83 @@ def _tidy_panel(frame: pd.DataFrame) -> pd.DataFrame:
     return out.sort_index()[sorted(out.columns)]
 
 
-def _combine_panel(stored: pd.DataFrame, ours: pd.DataFrame,
-                   revise_from: pd.Timestamp | None = None) -> pd.DataFrame:
-    """A settled stored print is never replaced: ours only fills cells the store has no print for.
+# ── Versioned values (panel, ohlcv) ─────────────────────────────────────────
+# A cell is (session, series). Each value a cell has held is kept with the time
+# this system first saw it (``seen``, UTC). A month written before 3.8.0 holds
+# one value per cell and no stamp: that value counts as known from the start.
+# The current view takes each cell's latest value; the view as of a time T,
+# the latest value seen by T, which is exactly what a run at T read.
 
-    From ``revise_from`` on (the sessions still settling at the source, see
-    ``data.fetcher.REVISION_SESSIONS``) our print replaces the stored one;
-    a cell we hold no print for keeps the stored value.
-    """
+VERSION_COLUMNS = ("DATE", "series", "value", "seen")
+
+
+def _tidy_versions(frame: pd.DataFrame) -> pd.DataFrame:
+    """Versions sorted by cell then time; a version repeating the cell's previous value is dropped."""
+    out = frame.copy()
+    out.attrs = {}
+    if "seen" not in out.columns:
+        out["seen"] = pd.NaT
+    out = out[list(VERSION_COLUMNS)]
+    out["DATE"] = pd.to_datetime(out["DATE"]).dt.normalize().astype("datetime64[ns]")
+    out["series"] = out["series"].astype(str)
+    out["value"] = pd.to_numeric(out["value"], errors="coerce").astype("float64")
+    out["seen"] = pd.to_datetime(out["seen"], utc=True)
+    out = out.dropna(subset=["value"])
+    out = out.sort_values(["DATE", "series", "seen"], na_position="first", kind="mergesort")
+    out = out.drop_duplicates(subset=["DATE", "series", "seen"], keep="last")
+    prev = out.groupby(["DATE", "series"], sort=False)["value"].shift()
+    out = out[prev.isna() | ~_same_value(out["value"], prev)]
+    return out.reset_index(drop=True)
+
+
+def _same_value(a, b) -> np.ndarray:
+    a = np.asarray(a, dtype="float64")
+    b = np.asarray(b, dtype="float64")
+    with np.errstate(invalid="ignore"):
+        return np.abs(a - b) <= 1e-12 * np.maximum(np.abs(b), 1e-300)
+
+
+def _combine_versions(stored: pd.DataFrame, ours: pd.DataFrame) -> pd.DataFrame:
+    """Every version either side holds: nothing stored is ever lost."""
     if stored is None or stored.empty:
-        return _tidy_panel(ours)
-    held, ours = _tidy_panel(stored), _tidy_panel(ours)
-    merged = held.combine_first(ours)
-    if revise_from is not None:
-        recent = ours[ours.index >= pd.Timestamp(revise_from).normalize()]
-        if not recent.empty:
-            merged.loc[recent.index, recent.columns] = recent.combine_first(
-                merged.loc[recent.index, recent.columns])
-    return _tidy_panel(merged)
+        return _tidy_versions(ours)
+    return _tidy_versions(pd.concat([stored, ours], ignore_index=True))
+
+
+def _describe_versions(f: pd.DataFrame) -> str:
+    cells = int(f[["DATE", "series"]].drop_duplicates().shape[0])
+    revised = len(f) - cells
+    return (f"{f['DATE'].nunique()} sessions, {cells:,} prints"
+            + (f", {revised:,} revised" if revised else ""))
+
+
+def _long(wide: pd.DataFrame, seen) -> pd.DataFrame:
+    """A wide frame of prints (sessions x series) as versions stamped ``seen``."""
+    if wide is None or wide.empty:
+        return pd.DataFrame(columns=list(VERSION_COLUMNS))
+    w = wide.copy()
+    w.attrs = {}
+    w.index = pd.DatetimeIndex(pd.to_datetime(w.index)).normalize()
+    w.columns = [str(c) for c in w.columns]
+    out = (w.rename_axis(index="DATE", columns="series").apply(pd.to_numeric, errors="coerce")
+           .stack(future_stack=True).dropna().rename("value").reset_index())
+    out["seen"] = pd.Timestamp(seen)
+    return out
+
+
+def latest(versions: pd.DataFrame, asof=None) -> pd.DataFrame:
+    """Each cell's newest value (seen by ``asof``, when given) as a wide frame of prints."""
+    v = versions
+    if asof is not None and not v.empty:
+        t = pd.Timestamp(asof)
+        t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+        v = v[v["seen"].isna() | (v["seen"] <= t)]
+    if v.empty:
+        return pd.DataFrame(index=pd.DatetimeIndex([], name="DATE"), dtype="float64")
+    v = v.drop_duplicates(subset=["DATE", "series"], keep="last")   # sorted by time within a cell
+    wide = v.pivot(index="DATE", columns="series", values="value")
+    wide.columns = [str(c) for c in wide.columns]
+    return _tidy_panel(wide)
 
 
 #: The ledger's columns, in order. A Read is what the Overview showed.
@@ -246,8 +310,12 @@ def _combine_reads(stored: pd.DataFrame, ours: pd.DataFrame) -> pd.DataFrame:
 
 
 KINDS = {
-    "panel": Kind("panel", _tidy_panel, _combine_panel, lambda f: pd.DatetimeIndex(f.index),
-                  lambda f: f"{len(f)} sessions, {int(f.notna().to_numpy().sum()):,} prints"),
+    "panel": Kind("panel", _tidy_versions, _combine_versions, lambda f: pd.DatetimeIndex(f["DATE"]),
+                  _describe_versions, versioned=True),
+    # A target's own bars (Swayam's input), one series per "<ticker>|<field>":
+    # kept by the closing run so that a Read can be replayed exactly.
+    "ohlcv": Kind("ohlcv", _tidy_versions, _combine_versions, lambda f: pd.DatetimeIndex(f["DATE"]),
+                  _describe_versions, versioned=True),
     "reads": Kind("reads", _tidy_reads, _combine_reads, lambda f: pd.DatetimeIndex(f["date"]),
                   lambda f: f"{len(f)} reads"),
 }
@@ -259,12 +327,11 @@ def _month(name: str) -> str | None:
 
 
 def _to_bytes(kind: Kind, frame: pd.DataFrame) -> bytes:
-    """A month as a parquet file. The panel is written long (DATE, series, value; prints only):
-    a wide month of ~210 columns is mostly per-column metadata, 164 KB against 25 KB."""
+    """A month as a parquet file. A versioned kind is written long (DATE, series, value, seen;
+    prints only): a wide month of ~210 columns is mostly per-column metadata, 164 KB against 25 KB."""
     buf = io.BytesIO()
-    if kind.name == "panel":
-        out = (frame.rename_axis(index="DATE", columns="series").stack(future_stack=True)
-               .dropna().rename("value").reset_index())
+    if kind.versioned:
+        out = frame[list(VERSION_COLUMNS)].copy()
         out["series"] = out["series"].astype("category")
     else:
         out = frame.copy()
@@ -274,10 +341,7 @@ def _to_bytes(kind: Kind, frame: pd.DataFrame) -> bytes:
 
 
 def _from_bytes(kind: Kind, data: bytes) -> pd.DataFrame:
-    frame = pd.read_parquet(io.BytesIO(data))
-    if kind.name == "panel":
-        frame = frame.pivot(index="DATE", columns="series", values="value")
-        frame.columns = [str(c) for c in frame.columns]
+    frame = pd.read_parquet(io.BytesIO(data))       # a month from before 3.8.0 has no "seen"
     return kind.tidy(frame)
 
 
@@ -424,8 +488,28 @@ def restore(kind_name: str) -> bool:
         return True
 
 
-def archived(kind_name: str) -> pd.DataFrame | None:
-    """Everything the repository holds of ``kind``; None when no archive is configured or readable."""
+def versions(kind_name: str) -> pd.DataFrame | None:
+    """Every version a versioned kind holds, oldest first within each cell."""
+    if not restore(kind_name):
+        return None
+    state = _state_for(kind_name)
+    with state.lock:
+        frames = [state.held[m] for m in sorted(state.held)]
+    frames = [f for f in frames if not f.empty]
+    if not frames:
+        return _tidy_versions(pd.DataFrame(columns=list(VERSION_COLUMNS)))
+    return pd.concat(frames, ignore_index=True)      # each month is tidy, and months are disjoint
+
+
+def archived(kind_name: str, asof=None) -> pd.DataFrame | None:
+    """Everything the repository holds of ``kind``; None when no archive is configured or readable.
+
+    A versioned kind comes back wide, each cell at its newest value, or at the
+    newest seen by ``asof`` (the values a run at that time read).
+    """
+    if KINDS[kind_name].versioned:
+        v = versions(kind_name)
+        return None if v is None else latest(v, asof)
     if not restore(kind_name):
         return None
     kind, state = KINDS[kind_name], _state_for(kind_name)
@@ -434,15 +518,15 @@ def archived(kind_name: str) -> pd.DataFrame | None:
     if not frames:
         return kind.tidy(pd.DataFrame(columns=list(READ_COLUMNS))) if kind_name == "reads" \
             else pd.DataFrame(index=pd.DatetimeIndex([], name="DATE"), dtype="float64")
-    return kind.tidy(pd.concat(frames)) if kind_name == "panel" else kind.tidy(pd.concat(frames, ignore_index=True))
+    return kind.tidy(pd.concat(frames, ignore_index=True))
 
 
-def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True,
-         revise_from: pd.Timestamp | None = None) -> list[str]:
+def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True, seen=None) -> list[str]:
     """Upload every month whose merge with the stored month differs from it. Returns those months.
 
-    ``revise_from`` (panel only): sessions from this date on are still
-    settling, and ``frame``'s prints replace the stored ones there.
+    For a versioned kind, ``frame`` is wide (sessions x series, prints only):
+    a value differing from its cell's newest stored value is added as a new
+    version stamped ``seen`` (default: now); nothing stored is replaced.
     """
     st_ = _store
     if st_ is None or frame is None or frame.empty:
@@ -451,12 +535,18 @@ def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True,
         return []                                 # the repository is unreachable: save nothing blind
     kind, state = KINDS[kind_name], _state_for(kind_name)
     combine = kind.combine
-    if kind_name == "panel" and revise_from is not None:
-        combine = functools.partial(_combine_panel, revise_from=revise_from)
+    if kind.versioned:
+        frame = _long(frame, seen if seen is not None else pd.Timestamp.now(tz="UTC"))
+        if frame.empty:
+            return []
     shards = {}
     with state.lock:
         for m, ours in _by_month(kind, frame).items():
             held = state.held.get(m)
+            if kind.versioned:
+                ours = _new_versions(held, ours)
+                if ours.empty:
+                    continue
             merged = combine(held, ours)
             if digest(merged) != digest(held):
                 shards[m] = merged
@@ -474,6 +564,16 @@ def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True,
     else:
         push()
     return sorted(shards)
+
+
+def _new_versions(held: pd.DataFrame | None, ours: pd.DataFrame) -> pd.DataFrame:
+    """The rows of ``ours`` whose value differs from (or is missing in) the cell's newest held value."""
+    if held is None or held.empty:
+        return ours
+    newest = held.drop_duplicates(subset=["DATE", "series"], keep="last")[["DATE", "series", "value"]]
+    j = ours.merge(newest, on=["DATE", "series"], how="left", suffixes=("", "_held"))
+    keep = j["value_held"].isna().to_numpy() | ~_same_value(j["value"], j["value_held"])
+    return ours[keep]
 
 
 def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict,

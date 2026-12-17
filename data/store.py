@@ -49,6 +49,7 @@ environment.
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import io
 import logging
@@ -179,11 +180,24 @@ def _tidy_panel(frame: pd.DataFrame) -> pd.DataFrame:
     return out.sort_index()[sorted(out.columns)]
 
 
-def _combine_panel(stored: pd.DataFrame, ours: pd.DataFrame) -> pd.DataFrame:
-    """A stored print is never replaced: ours only fills cells the store has no print for."""
+def _combine_panel(stored: pd.DataFrame, ours: pd.DataFrame,
+                   revise_from: pd.Timestamp | None = None) -> pd.DataFrame:
+    """A settled stored print is never replaced: ours only fills cells the store has no print for.
+
+    From ``revise_from`` on (the sessions still settling at the source, see
+    ``data.fetcher.REVISION_SESSIONS``) our print replaces the stored one;
+    a cell we hold no print for keeps the stored value.
+    """
     if stored is None or stored.empty:
         return _tidy_panel(ours)
-    return _tidy_panel(_tidy_panel(stored).combine_first(_tidy_panel(ours)))
+    held, ours = _tidy_panel(stored), _tidy_panel(ours)
+    merged = held.combine_first(ours)
+    if revise_from is not None:
+        recent = ours[ours.index >= pd.Timestamp(revise_from).normalize()]
+        if not recent.empty:
+            merged.loc[recent.index, recent.columns] = recent.combine_first(
+                merged.loc[recent.index, recent.columns])
+    return _tidy_panel(merged)
 
 
 #: The ledger's columns, in order. A Read is what the Overview showed.
@@ -423,19 +437,27 @@ def archived(kind_name: str) -> pd.DataFrame | None:
     return kind.tidy(pd.concat(frames)) if kind_name == "panel" else kind.tidy(pd.concat(frames, ignore_index=True))
 
 
-def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True) -> list[str]:
-    """Upload every month whose merge with the stored month differs from it. Returns those months."""
+def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True,
+         revise_from: pd.Timestamp | None = None) -> list[str]:
+    """Upload every month whose merge with the stored month differs from it. Returns those months.
+
+    ``revise_from`` (panel only): sessions from this date on are still
+    settling, and ``frame``'s prints replace the stored ones there.
+    """
     st_ = _store
     if st_ is None or frame is None or frame.empty:
         return []
     if not restore(kind_name):
         return []                                 # the repository is unreachable: save nothing blind
     kind, state = KINDS[kind_name], _state_for(kind_name)
+    combine = kind.combine
+    if kind_name == "panel" and revise_from is not None:
+        combine = functools.partial(_combine_panel, revise_from=revise_from)
     shards = {}
     with state.lock:
         for m, ours in _by_month(kind, frame).items():
             held = state.held.get(m)
-            merged = kind.combine(held, ours)
+            merged = combine(held, ours)
             if digest(merged) != digest(held):
                 shards[m] = merged
     if not shards:
@@ -443,7 +465,7 @@ def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True) -> lis
 
     def push():
         with _push_lock:
-            _push(st_, kind, state, shards)
+            _push(st_, kind, state, shards, combine)
 
     if background:
         t = threading.Thread(target=push, name=f"tattva-save-{kind_name}", daemon=True)
@@ -454,7 +476,9 @@ def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True) -> lis
     return sorted(shards)
 
 
-def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict) -> None:
+def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict,
+          combine: Callable[[pd.DataFrame, pd.DataFrame], pd.DataFrame] | None = None) -> None:
+    combine = combine or kind.combine
     try:
         for m, shard in shards.items():
             name = f"{m}.parquet"
@@ -468,7 +492,7 @@ def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict) -> None:
                     # Another server saved this month first: keep both, by the kind's own rule.
                     theirs, sha = st_.fetch(f"{kind.name}/{name}")
                     if theirs is not None:
-                        shard = kind.combine(_from_bytes(kind, theirs), shard)
+                        shard = combine(_from_bytes(kind, theirs), shard)
                     state.shas[name] = sha
             else:
                 raise StoreError(f"{kind.name}/{name} kept changing in the repository")

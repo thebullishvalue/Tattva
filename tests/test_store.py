@@ -345,3 +345,73 @@ def test_a_stopped_closing_run_is_said_on_every_page():
     assert lag["last"] == pd.Timestamp("2026-12-11") and lag["behind"] == 3
     note = ledger.closing_notice(lag)
     assert note["kind"] == "warning" and "11 Dec 2026" in note["body"] and "TATTVA_STORE_TOKEN" in note["body"]
+
+
+# ── The revision window: the newest settled sessions follow the source ─────
+
+def test_a_print_still_settling_follows_the_source_and_is_not_counted(order):
+    p = _panel(days=60)
+    rev = p.copy()
+    rev.iloc[-3, 0] += 1.0                                   # two sessions back: inside the window
+    rev.iloc[-10, 0] += 1.0                                  # nine back: fixed
+    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-1], p.index[0])
+    assert got["Gold"].iloc[-3] == rev["Gold"].iloc[-3]
+    assert got["Gold"].iloc[-10] == p["Gold"].iloc[-10]
+    assert got.attrs["archive"]["revisions"] == {"Gold": 1}
+    assert got.attrs["archive"]["revising_from"] == str(p.index[-1 - fetcher.REVISION_SESSIONS].date())
+
+
+def test_a_session_the_pull_lacks_keeps_the_stored_print_inside_the_window(order):
+    p = _panel(days=60)
+    rev = p.copy()
+    rev.iloc[-2, 1] = np.nan                                 # the pull has no Copper print that session
+    got = fetcher._merge_archive(_live(rev.iloc[-20:]), p.iloc[:-1], p.index[0])
+    assert got["Copper"].iloc[-2] == p["Copper"].iloc[-2]
+
+
+def test_the_store_replaces_a_print_still_settling_and_keeps_a_fixed_one(gh):
+    p = _panel()
+    store.save("panel", p, background=False)
+    rev = p.copy()
+    rev.loc[rev.index[-2], "Gold"] += 5.0                    # inside the window
+    rev.loc[rev.index[3], "Gold"] += 5.0                     # long settled
+    rev.loc[rev.index[-3], "Copper"] = np.nan                # no print now: the stored one stays
+    assert store.save("panel", rev, background=False, revise_from=p.index[-6]) == ["2026-12"]
+    _restart(gh)
+    back = store.archived("panel")
+    assert back["Gold"].iloc[-2] == rev["Gold"].iloc[-2]
+    assert back["Gold"].iloc[3] == p["Gold"].iloc[3]
+    assert back["Copper"].iloc[-3] == p["Copper"].iloc[-3]
+
+
+def test_a_conflict_keeps_the_window_rule(gh):
+    p = _panel(cols=("Gold", "Copper"))
+    store.save("panel", p.iloc[:-1], background=False)
+    a_state = dict(store._state)                              # server A, as it stood
+    _restart(gh)
+    store.archived("panel")
+    store.save("panel", p, background=False)                  # server B adds the newest session
+    store._state.clear()
+    store._state.update(a_state)                              # A, on the old sha, holds a revision
+    rev = p.iloc[:-1].copy()
+    rev.loc[rev.index[-1], "Gold"] += 5.0
+    store.save("panel", rev, background=False, revise_from=p.index[-6])
+    assert store._state["panel"].error is None
+    _restart(gh)
+    back = store.archived("panel")
+    assert len(back) == len(p)                                # B's session kept
+    assert back["Gold"].iloc[-2] == rev["Gold"].iloc[-1]      # A's revision kept
+
+
+def test_the_dataset_saves_with_the_window(gh, order, monkeypatch):
+    p = _panel(days=60)
+    store.save("panel", p.iloc[:-1], background=False)
+    _restart(gh)
+    rev = p.copy()
+    rev.iloc[-3, 0] += 1.0
+    monkeypatch.setattr(fetcher, "_assemble_dataset", lambda *a, **k: (_live(rev.iloc[-20:]), None))
+    df, err = fetcher.fetch_commodity_dataset(p.index[0], p.index[-1])
+    store.wait()
+    assert err is None and df["Gold"].iloc[-3] == rev["Gold"].iloc[-3]
+    _restart(gh)
+    assert store.archived("panel").loc[p.index[-3], "Gold"] == rev["Gold"].iloc[-3]

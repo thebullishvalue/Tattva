@@ -9,6 +9,19 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.7.8] — 2026-12-17 — *Prints still settling*
+### Fixed
+- **The newest sessions follow the source until they settle.** A print was kept the moment its session counted
+  as settled, and never replaced. Yahoo rewrites a futures session's bar for a day or more after the close, so
+  the archive froze first drafts: Gold's 16 Dec print was kept at 3700.3 and later read 3638.8, Silver's at
+  42.96 and later 41.38, and 45 prints of 15 and 16 Dec stood against the source under "The source revised
+  stored prints". The newest five settled sessions, and the open one, now follow the live pull in the panel and
+  in the archive (a session the pull has no print for keeps the stored one); a print is fixed once it is older,
+  and only a revision after that is counted in the notice. A save that meets another server's upload keeps
+  the same rule. On the live archive, the next pull replaces exactly those 45 prints, and the notice reads none.
+
+---
+
 ## [3.7.7] — 2026-12-16 — *Whole words on a button*
 ### Fixed
 - **A button keeps its words whole.** A button's label broke anywhere once its column was narrower than one of

@@ -146,9 +146,12 @@ How a run uses it:
   mirror under `~/.cache/tattva/archive`, reads none). The live pull then starts
   120 days before the archive's last session rather than in 2015, and the two
   are merged.
-- **A stored print is never replaced.** Where the source now reads a settled
-  session differently, the archive's value is kept and a notice counts the
-  revisions. A live print fills every cell the archive has none for.
+- **A settled print is fixed once it is five sessions old.** Yahoo keeps
+  rewriting a futures session's bar for a day or more after the close, so the
+  newest five settled sessions (and the open one) follow the live pull, in the
+  panel and in the archive. Older, a stored print is never replaced: where the
+  source now reads it differently, the archive's value is kept and a notice
+  counts the revisions. A live print fills every cell the archive has none for.
 - **An instrument the pull missed** is carried from the archive (its own stored
   prints, carried forward only over the sessions it missed, for at most ten
   trading days) and named in a notice, rather than dropped from the panel. A

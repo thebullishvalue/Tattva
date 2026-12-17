@@ -16,6 +16,7 @@ from core.config import (ALL_TARGETS, GLOBAL_MACRO_MAP, INDEX_TARGETS_MAP, MACRO
                          SESSION_FRESH_FLOOR, STALENESS_DAYS)
 from core.logger_config import console
 from data.calendars import is_session, session_mask, trading_days_behind
+from data.fetcher import REVISION_SESSIONS
 
 from .prep import DATE_COL
 
@@ -145,9 +146,9 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                     _notice(
                         "info", "The source revised stored prints",
                         f"{_n(sum(_rev.values()), 'settled print now reads', 'settled prints now read')} "
-                        f"differently at the source: {_r_preview}{_r_more}. The archive keeps the values "
-                        f"first published, so past readings "
-                        f"do not move; the source's revision is not used.",
+                        f"differently at the source: {_r_preview}{_r_more}. A print is fixed once it is "
+                        f"more than {REVISION_SESSIONS} sessions old; the archive keeps the value it had "
+                        f"then, so past readings do not move, and the source's later revision is not used.",
                     )
 
                 # Session completeness (exchange-aware): of the inputs whose market

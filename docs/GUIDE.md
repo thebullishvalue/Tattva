@@ -204,6 +204,21 @@ never closes; its closing Read is taken about 22.5 hours into the UTC day's bar,
 and the row's `note` says so. A run takes about twelve minutes (about 22
 seconds a target); a re-run of the same night writes nothing new.
 
+GitHub starts scheduled jobs late at busy times (one to five hours in
+December 2026), and for some hours after a session Yahoo takes its ETF, crypto
+and non-US index bars away before posting the final ones: on 21-22 Dec 196 of
+201 inputs carried Monday's bar mid-session, 51 at 01:45 UTC and 188 again by
+04:15. A run landing in that gap would read a session Mūla withholds as an
+incomplete fetch and date every Read one session early. So before reading, the
+run measures the closed session as Mūla's gate does (of the instruments whose
+venue was open, at least 60% printed; a market holiday, with few venues open,
+counts as settled) and, while it falls short, pulls again every 15 minutes for
+up to three hours (`pipeline.closing.wait_for_source`). If the bars still have
+not come, it keeps the prints but no Read, rather than re-issue the session
+before, and a backup run at 11:01 IST (05:31 UTC), Tuesday to Saturday, keeps
+that night's Reads; after a good night the backup writes nothing new. Measured
+on every session since 2018, the check would have waited on none.
+
 **Replaying a Read.** The closing run first keeps what it is about to read (the
 panel's prints through the closed session and each target's bars), then
 computes every Read from the store's view at that moment, never from the live

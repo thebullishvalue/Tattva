@@ -48,7 +48,7 @@ import pandas as pd
 from core.config import CATALOGUE_TARGETS, EPOCH, VERSION
 from core.logger_config import console
 from data import store
-from data.calendars import resolve_exchange
+from data.calendars import panel_session_matrix, resolve_exchange
 from data.fetcher import (
     _merge_archive,
     _panel_fingerprint,
@@ -64,6 +64,8 @@ from pipeline import ledger
 from pipeline.prep import config_for, fetch_window, prepare
 from pipeline.run import run_prepared
 from pipeline.verdict import breadth_at, compute_verdict, mula_asof
+from engines.mula.valuation import (MIN_PRINTS, PANEL_MIN_COVERAGE, PANEL_MIN_PRINTS,
+                                    SESSION_SPARSE_FRACTION)
 
 CRYPTO_NOTE = "24x7: read about 22.5 hours into the UTC day's bar"
 
@@ -91,6 +93,84 @@ def settled_panel(df: pd.DataFrame, through: pd.Timestamp) -> pd.DataFrame:
         out.attrs["printed"] = pack_mask(mask.loc[keep])
     out.attrs["closed_through"] = str(through.date())
     return out
+
+
+# ── Waiting for the source ──────────────────────────────────────────────────
+# Yahoo takes a finished session's daily bar away for some hours and then posts
+# the final one. Measured on 21-22 Dec 2026: 196 of 201 inputs carried Monday's
+# bar mid-session, 185 at 21:45 UTC, 178 at 23:45, 51 at 01:45 (every ETF,
+# crypto coin and non-US index gone; futures, currencies and US indices kept),
+# and 188 again by 04:15. GitHub starts the scheduled run one to five hours late,
+# straight into that gap: the runs of 18 and 19 Dec saw 53 of 210, Mūla
+# withheld the session as an incomplete fetch, and every Read was dated one
+# session early. So the run measures the closed session the way Mūla's gate
+# does (printed among the instruments whose venue was open) and, while it falls
+# short, waits and pulls again. When the wait is spent it keeps the prints but
+# no Read, rather than re-issue the session before; the backup run follows.
+
+#: Pause between pulls while the closed session is incomplete at the source.
+SOURCE_WAIT = pd.Timedelta(minutes=15)
+
+#: How long the run waits for the source in all before keeping what it has.
+#: The gap measured closed by about 03:30 UTC; the workflow allows for this.
+SOURCE_WAIT_FOR = pd.Timedelta(hours=3)
+
+
+def session_coverage(df: pd.DataFrame, through: pd.Timestamp) -> tuple[int, int, bool]:
+    """(printed, open, settled) for the session ``through`` in ``df``.
+
+    The rules are Mūla's on that one row. Of the admitted instruments
+    (``MIN_PRINTS`` prints so far) whose venue was in session, the session is
+    complete when at least ``PANEL_MIN_COVERAGE`` printed and at least
+    ``PANEL_MIN_PRINTS`` in number, and a market holiday when fewer than
+    ``SESSION_SPARSE_FRACTION`` of the admitted had a venue open (Christmas Day:
+    36 of 210). Either is settled: there is nothing more to wait for. Only a
+    short session with its venues open, the source's overnight gap, is not.
+    A session absent from ``df`` counts as nothing printed.
+    """
+    dates = pd.to_datetime(df["DATE"]).dt.normalize()
+    mask = unpack_mask((df.attrs or {}).get("printed"), df.index)
+    if mask is None or not (dates == through).any():
+        return 0, 0, False
+    names = [c for c in mask.columns if c != "DATE"]
+    upto = mask.loc[(dates <= through).to_numpy(), names]
+    row = mask.loc[(dates == through).to_numpy(), names].iloc[-1].to_numpy(dtype=bool)
+    admitted = (upto.sum(axis=0) >= MIN_PRINTS).to_numpy()
+    venue = panel_session_matrix(names, [through])[0]
+    n_open = int((admitted & venue).sum())
+    n_printed = int((admitted & venue & row).sum())
+    complete = n_printed >= PANEL_MIN_COVERAGE * n_open and n_printed >= PANEL_MIN_PRINTS
+    holiday = n_open < SESSION_SPARSE_FRACTION * int(admitted.sum())
+    return n_printed, n_open, bool(complete or holiday)
+
+
+def wait_for_source(df, through, *, fetch, sleep=None, wait=SOURCE_WAIT, wait_for=SOURCE_WAIT_FOR):
+    """Pull again every ``wait`` until ``through`` is settled or ``wait_for`` is spent.
+
+    ``fetch()`` returns ``(df, err)`` like ``_fetch_panel``; a failed pull keeps
+    the last good frame. Returns the newest frame and whether it is settled.
+    """
+    sleep = sleep or time.sleep
+    printed, n_open, complete = session_coverage(df, through)
+    waited = pd.Timedelta(0)
+    while not complete and waited + wait <= wait_for:
+        print(f"closing: {through:%Y-%m-%d} has {printed} of {n_open} open instruments printed at the "
+              f"source; waiting {int(wait.total_seconds() // 60)} min for its final bars "
+              f"({int(waited.total_seconds() // 60)} of {int(wait_for.total_seconds() // 60)} min spent)")
+        sleep(wait.total_seconds())
+        waited += wait
+        got, err = fetch()
+        if got is not None and str((got.attrs or {}).get("source")) in ("live", "cache"):
+            df = got
+        else:
+            print(f"closing: pull failed while waiting ({err}); keeping the last one", file=sys.stderr)
+        printed, n_open, complete = session_coverage(df, through)
+    if complete:
+        print(f"closing: {through:%Y-%m-%d} settled at the source, {printed} of {n_open} open instruments printed")
+    else:
+        print(f"closing: {through:%Y-%m-%d} still incomplete after {int(waited.total_seconds() // 60)} min "
+              f"({printed} of {n_open})", file=sys.stderr)
+    return df, complete
 
 
 # ── The record: what the closing run reads is what it keeps ────────────────
@@ -214,6 +294,8 @@ def main(targets=None) -> int:
         return 1
     store.wait()                                   # the fetch's own save of settled sessions
     through = closed_through(pd.Timestamp.now(tz="UTC"))
+    df, settled = wait_for_source(df, through, fetch=lambda: _fetch_panel(*fetch_window(), force=True))
+    store.wait()
     newest = pd.to_datetime(df["DATE"]).max()
     cut = settled_panel(df, through)
     print(f"closing: live panel {cut.shape[0]} sessions x {cut.shape[1] - 1} series, "
@@ -237,6 +319,13 @@ def main(targets=None) -> int:
         return 1
     print(f"closing: kept panel months {kept_panel or 'none new'}, bars months "
           f"{(kept_bars[:3] + ['...'] if len(kept_bars) > 3 else kept_bars) or 'none new'}")
+
+    if not settled:
+        # Every Read would fall back to the session before, already kept by the
+        # night before: re-issuing it adds nothing and replaces a Read made in
+        # time. The prints are kept; the 05:31 UTC run keeps this night's Reads.
+        print(f"closing: no Read kept; {through:%Y-%m-%d} is left to the next run")
+        return 0
 
     issued_at = pd.Timestamp.now(tz="UTC")
     rec = record_panel(issued_at, through)

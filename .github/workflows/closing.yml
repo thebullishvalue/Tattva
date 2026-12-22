@@ -1,11 +1,16 @@
 # The closing run (pipeline/closing.py): every catalogue target's Read, kept in
 # the ledger once a session, after every market has closed.
 #
-# 22:31 UTC (04:01 IST), Monday to Friday: after the US futures settle and
-# before Asia opens, so each Read is of a finished session. GitHub can start a
-# scheduled job late at busy times; there is about ninety minutes before Tokyo
-# opens. Run it by hand from the Actions tab (Run workflow) at any time: a
-# re-run of the same night writes nothing new.
+# 22:31 UTC (04:01 IST), Monday to Friday: after the US futures settle, so
+# each Read is of a finished session. GitHub starts scheduled jobs late at busy
+# times (one to five hours in December 2026), into the hours when Yahoo has
+# taken the day's ETF, crypto and non-US index bars away before posting the
+# final ones; the run then waits for them, pulling every 15 minutes for up to
+# three hours (pipeline/closing.py, wait_for_source), hence the long timeout.
+# A run at any hour reads only closed sessions. The 05:31 UTC run, Tuesday to
+# Saturday, is the backup for a night GitHub skipped: after a good night it
+# writes nothing new. Run it by hand from the Actions tab (Run workflow) at
+# any time: a re-run of the same night writes nothing new.
 #
 # Needs one repository secret, TATTVA_STORE_TOKEN: the fine-grained token the
 # app uses (tattva-data only, Contents: Read and write). When the token expires,
@@ -21,6 +26,7 @@ name: Closing run
 on:
   schedule:
     - cron: "31 22 * * 1-5"
+    - cron: "31 5 * * 2-6"
   workflow_dispatch:
 
 permissions:
@@ -34,7 +40,7 @@ concurrency:
 jobs:
   close:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 240
     env:
       TATTVA_STORE_REPO: thebullishvalue/tattva-data
       TATTVA_STORE_TOKEN: ${{ secrets.TATTVA_STORE_TOKEN }}

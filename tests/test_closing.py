@@ -192,3 +192,66 @@ def test_the_check_rotates_through_the_last_runs_reads(gh):
               for d in range(3)}
     assert picked == {"A", "B", "C"}
     assert replay.pick(held[held["version"] != VERSION], pd.Timestamp("2026-12-05", tz="UTC")) is None
+
+
+# ── waiting for the source's final bars ──────────────────────────────────────
+from core.config import GLOBAL_MACRO_MAP                            # noqa: E402
+
+_NYSE = [n for n, t in GLOBAL_MACRO_MAP.items() if "." not in t and not t.startswith("^")][:40]
+
+
+def _session_panel(last, printed_last):
+    """300 sessions of 40 NYSE-listed inputs, all printed, then ``last`` with the first
+    ``printed_last`` printed (a weekday holiday leaves the row in, nothing printed)."""
+    days = pd.bdate_range(end=pd.Timestamp(last) - pd.Timedelta(days=1), periods=300).append(
+        pd.DatetimeIndex([pd.Timestamp(last)]))
+    vals = pd.DataFrame(1.0, index=range(len(days)), columns=_NYSE)
+    df = pd.concat([pd.DataFrame({"DATE": days}), vals], axis=1)
+    mask = pd.DataFrame(True, index=df.index, columns=_NYSE)
+    mask.iloc[-1] = [i < printed_last for i in range(len(_NYSE))]
+    df.attrs = {"printed": pack_mask(mask), "source": "live"}
+    return df
+
+
+def test_the_source_gap_is_not_settled_and_a_full_session_is():
+    assert len(_NYSE) == 40
+    day = pd.Timestamp("2026-12-18")
+    assert closing.session_coverage(_session_panel(day, 10), day) == (10, 40, False)
+    assert closing.session_coverage(_session_panel(day, 38), day) == (38, 40, True)
+
+
+def test_a_market_holiday_is_settled_without_waiting():
+    day = pd.Timestamp("2025-12-25")                                 # NYSE shut
+    printed, n_open, settled = closing.session_coverage(_session_panel(day, 0), day)
+    assert (printed, n_open, settled) == (0, 0, True)
+
+
+def test_a_session_missing_from_the_frame_is_not_settled():
+    df = _session_panel(pd.Timestamp("2026-12-17"), 40)
+    assert closing.session_coverage(df, pd.Timestamp("2026-12-18"))[2] is False
+
+
+def test_the_run_pulls_again_until_the_final_bars_are_posted():
+    day = pd.Timestamp("2026-12-18")
+    pulls = iter([(None, "timeout"), (_session_panel(day, 12), None), (_session_panel(day, 39), None)])
+    slept = []
+    df, settled = closing.wait_for_source(_session_panel(day, 10), day, fetch=lambda: next(pulls),
+                                          sleep=slept.append)
+    assert settled and closing.session_coverage(df, day)[0] == 39
+    assert slept == [900.0, 900.0, 900.0]
+
+
+def test_the_run_stops_waiting_when_its_time_is_spent():
+    day = pd.Timestamp("2026-12-18")
+    slept = []
+    df, settled = closing.wait_for_source(_session_panel(day, 10), day,
+                                          fetch=lambda: (_session_panel(day, 11), None), sleep=slept.append)
+    assert not settled and closing.session_coverage(df, day)[0] == 11
+    assert len(slept) == int(closing.SOURCE_WAIT_FOR / closing.SOURCE_WAIT) == 12
+
+
+def test_a_settled_session_does_not_wait():
+    day = pd.Timestamp("2026-12-18")
+    df, settled = closing.wait_for_source(_session_panel(day, 40), day,
+                                          fetch=lambda: pytest.fail("pulled"), sleep=lambda s: pytest.fail("slept"))
+    assert settled

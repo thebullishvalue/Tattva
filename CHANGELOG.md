@@ -9,6 +9,24 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.8.2] — 2026-12-22 — *The session it says*
+### Fixed
+- **The closing Reads are of the session that just closed.** The runs of 18 and 19 Dec dated every Read one
+  session early (16 Dec, then 17 Dec). GitHub started them one to five hours late, into the hours when Yahoo has
+  taken a finished session's ETF, crypto and non-US index bars away and not yet posted the final ones: the run
+  of 19 Dec saw 53 of 210 inputs printed on 18 Dec, and Mūla withheld it as an incomplete fetch. Probed through
+  the night of 21 Dec: 196 of 201 inputs carried the bar mid-session, 185 at 21:45 UTC, 178 at 23:45, 51 at
+  01:45, 188 by 04:15. The run now measures the closed session as Mūla's gate does (printed among the
+  instruments whose venue was open; a market holiday counts as settled) and, while it falls short, pulls again
+  every 15 minutes for up to three hours. Over every session since 2018 the check would have waited on none;
+  on the stored record of 19 Dec it finds 53 of 210 and waits.
+- **No stale Read is re-issued.** If the final bars never come, the run keeps the prints and no Read, instead
+  of re-issuing the session before over the one already kept.
+### Changed
+- **A backup closing run** at 05:31 UTC (11:01 IST), Tuesday to Saturday, for a night GitHub skipped or the
+  source never settled; after a good night it writes nothing new. The job's time limit is four hours, for the
+  wait.
+
 ## [3.8.1] — 2026-12-17 — *One scale, no bad prints*
 ### Fixed
 - **A series the source rescales is read again whole.** Each run pulls only the last 120 days live; when the

@@ -9,6 +9,16 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.9.1] — 2026-12-24 — *A bar hovers as itself*
+### Fixed
+- **A bar lying down hovers as itself.** A chart of horizontal bars took the shared x hover, which is headed
+  by the x value: on a bar lying down that is its own length, so a hover read "7.237" over "Agriculture:
+  7.2%". Such a chart now hovers one bar, named. A series named beside its hover reads "Read: −20", as every
+  other line does, not Plotly's "Read : −20". Both rules sit in the shared chart helpers. Tattva's drivers and
+  its Consensus line are two of them.
+
+---
+
 ## [3.9.0] — 2026-12-23 — *Held to its record*
 ### Added
 - **The live record against the backtest** (`pipeline/livecheck.py`). The closing run's Reads are graded the

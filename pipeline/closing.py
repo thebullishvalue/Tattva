@@ -117,6 +117,18 @@ SOURCE_WAIT = pd.Timedelta(minutes=15)
 #: The gap measured closed by about 03:30 UTC; the workflow allows for this.
 SOURCE_WAIT_FOR = pd.Timedelta(hours=3)
 
+#: The wait ends at least this long before the closed session would move on.
+#: A Read's session is ``closed_through(issued_at)`` when it is replayed, so a
+#: Read issued after the cut moved could never come back identical.
+CUT_MARGIN = pd.Timedelta(minutes=15)
+
+
+def wait_budget(through: pd.Timestamp, now: pd.Timestamp, wait_for=SOURCE_WAIT_FOR) -> pd.Timedelta:
+    """``wait_for``, cut so the wait ends ``CUT_MARGIN`` before ``closed_through`` passes ``through``."""
+    moves = pd.Timestamp(through).tz_localize("UTC") + pd.Timedelta(days=1) + CLOSE_AFTER
+    now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
+    return max(pd.Timedelta(0), min(wait_for, moves - CUT_MARGIN - now))
+
 
 def _session_state(df: pd.DataFrame, through: pd.Timestamp):
     """(names, admitted, venue open, printed) on ``through``; None if the session is absent."""
@@ -356,6 +368,7 @@ def main(targets=None) -> int:
     through = closed_through(pd.Timestamp.now(tz="UTC"))
     fills = store.archived("hourly")
     df, settled = wait_for_source(df, through, fills=fills,
+                                  wait_for=wait_budget(through, pd.Timestamp.now(tz="UTC")),
                                   fetch=lambda: _fetch_panel(*fetch_window(), force=True))
     store.wait()
     if not settled:
@@ -399,6 +412,10 @@ def main(targets=None) -> int:
         return 0
 
     issued_at = pd.Timestamp.now(tz="UTC")
+    if closed_through(issued_at) != through:
+        print(f"closing: the closed session moved past {through:%Y-%m-%d} during the run; no Read kept "
+              f"(a Read issued now would replay as of {closed_through(issued_at):%Y-%m-%d})", file=sys.stderr)
+        return 0
     rec = record_panel(issued_at, through)
     wide = record_bars(issued_at, through)
     if rec is None:

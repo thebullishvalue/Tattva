@@ -297,3 +297,13 @@ def test_the_read_says_how_many_inputs_were_rebuilt():
     assert closing.read_note(df, "SPY", pd.Timestamp("2026-12-18")) == \
         "2 inputs' closes rebuilt from hourly bars (no daily bar posted)"
     assert closing.read_note(df, "BTC-USD", pd.Timestamp("2026-12-16")) == closing.CRYPTO_NOTE
+
+
+def test_the_wait_ends_before_the_closed_session_moves_on():
+    day = pd.Timestamp("2026-12-22")
+    # a scheduled run, just after the cut: the full three hours
+    assert closing.wait_budget(day, pd.Timestamp("2026-12-23 01:30", tz="UTC")) == pd.Timedelta(hours=3)
+    # a run by hand at 20:03 UTC: the session moves on at 22:30, so the wait stops at 22:15
+    assert closing.wait_budget(day, pd.Timestamp("2026-12-23 20:03", tz="UTC")) == pd.Timedelta(minutes=132)
+    assert closing.wait_budget(day, pd.Timestamp("2026-12-23 22:20", tz="UTC")) == pd.Timedelta(0)
+    assert closing.closed_through(pd.Timestamp("2026-12-23 22:14", tz="UTC")) == day

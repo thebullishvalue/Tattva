@@ -9,6 +9,14 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.8.4] — 2026-12-23 — *Within its own session*
+### Fixed
+- **A closing Read is always issued inside the session it reads.** A Read is replayed as of
+  `closed_through(issued_at)`, and the run's three-hour wait could carry its issue time past 22:30 UTC, when the
+  closed session moves on: a run by hand at 20:03 UTC would have kept Reads of 22 Dec that replay as of 23 Dec
+  and fail the check every night. The wait now ends 15 minutes before the closed session would move on
+  (`pipeline.closing.wait_budget`), and a run whose issue time is past it anyway keeps no Read.
+
 ## [3.8.3] — 2026-12-23 — *The close it never posted*
 ### Fixed
 - **A session the source never posts is still read.** Tuesday 22 Dec had no closing Read: Yahoo never posted

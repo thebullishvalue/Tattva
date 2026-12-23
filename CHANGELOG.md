@@ -9,6 +9,18 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.9.0] — 2026-12-23 — *Held to its record*
+### Added
+- **The live record against the backtest** (`pipeline/livecheck.py`). The closing run's Reads are graded the
+  way the call record graded its backtest (CHEAP a long call, RICH a short one, the move over the record's
+  horizon entered a session after the Read, one independent call per horizon per target, divided by the
+  breadth discount), and each class and side is judged against the record's hit rate: below at two standard
+  errors, once it has ten independent calls. Graded this way, every target's Mūla calls since 2016 came back
+  within about a point of the record on all ten sides, each in line. Shown on the System page ("Live Calls
+  Against The Backtest"), printed in the closing run's log, and named in the notice rail of every target of a
+  class whose side falls below. It changes no setting and no engine reads it: the kept Reads still replay
+  exactly. Today every side has too few matured calls (five sessions kept, none past its horizon).
+
 ## [3.8.4] — 2026-12-23 — *Within its own session*
 ### Fixed
 - **A closing Read is always issued inside the session it reads.** A Read is replayed as of

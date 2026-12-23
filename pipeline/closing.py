@@ -451,6 +451,13 @@ def main(targets=None) -> int:
     from pipeline import replay
     check = replay.nightly_check(issued_at)
     print(f"closing: replay {check['message']}")
+
+    # How the kept Reads have done against the backtest's record (pipeline/livecheck.py).
+    from pipeline import livecheck
+    try:
+        print(f"closing: live vs backtest: {livecheck.summary(livecheck.live_vs_backtest(store.archived('reads'), store.archived('panel')))}")
+    except Exception as e:  # noqa: BLE001 - a report, never a reason to fail the night
+        print(f"closing: live vs backtest not measured ({type(e).__name__}: {e})", file=sys.stderr)
     return REPLAY_MISMATCH if check["mismatch"] else 0
 
 

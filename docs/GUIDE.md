@@ -238,6 +238,23 @@ with the closes already rebuilt, so it does not wait again, and after a good
 night it writes nothing new. On 22 Dec, rebuilt: 135 closes, 205 of 210 open
 inputs, 28 Reads, the replay identical.
 
+**The live record against the backtest.** The call record that licenses a
+BUY or SELL (`data/priors/call_record.json`) is a backtest. The closing run's
+Reads are the live record, kept as issued, and `pipeline/livecheck.py` grades
+them the backtest's way: a CHEAP Read is a long call and a RICH one a short
+call, the move is taken over the record's horizon entered a session after the
+Read, on the target's final prints, and each class and side counts one
+independent call per horizon per target, divided by the record's breadth
+discount. It then asks whether the live hit rate is clearly below the
+backtest's: two standard errors, once a side has ten independent calls. Graded
+this way, every target's own Mūla calls since 2016 come back within about a
+point of the record on all ten sides, so a gap is the live record's, not the
+grading's. The System page shows the table ("Live Calls Against The
+Backtest"), the closing run's log prints it nightly, and when a side is below,
+the notice rail of every target in that class says so. Nothing else changes:
+no engine reads it, so every kept Read still replays exactly; it is there so a
+person looks.
+
 **Replaying a Read.** The closing run first keeps what it is about to read (the
 panel's prints through the closed session and each target's bars), then
 computes every Read from the store's view at that moment, never from the live

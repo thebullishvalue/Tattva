@@ -670,6 +670,11 @@ def main():
             _cn = ledger.closing_notice(ledger.closing_lag())
             if _cn:
                 _notices.append(_cn)
+            from pipeline import livecheck
+            _lv = livecheck.notice(livecheck.live_vs_backtest(data_store.archived("reads"),
+                                                              data_store.archived("panel")), active_target)
+            if _lv:
+                _notices.append(_lv)
         except Exception as _e:  # noqa: BLE001 - a health check must not break a page
             console.warning(f"Ledger: closing-run check skipped ({type(_e).__name__}: {_e})")
 

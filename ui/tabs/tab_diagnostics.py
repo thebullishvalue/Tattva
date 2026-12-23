@@ -303,6 +303,45 @@ def data_home_note(state: dict) -> str:
             f"there and fetches live only the sessions since; a stored print is never overwritten.")
 
 
+def live_record_rows(result: dict) -> pd.DataFrame:
+    """The live-vs-backtest judgement as the System page's table."""
+    from pipeline.livecheck import CLASS_NAMES
+    rows = []
+    for c, sides in result.items():
+        for side, j in sides.items():
+            rows.append({"Class": CLASS_NAMES.get(c, c), "Side": side, "Calls": j["n_calls"],
+                         "Independent": j["n_effective"], "Live %": j["live_hit"],
+                         "Backtest %": j["backtest_hit"], "z": j["z"], "Status": j["status"]})
+    return pd.DataFrame(rows)
+
+
+def _render_live_record() -> None:
+    """The closing run's matured calls against the backtest's record, by class and side."""
+    from pipeline import livecheck
+    try:
+        result = livecheck.live_vs_backtest(data_store.archived("reads"), data_store.archived("panel"))
+    except Exception as e:  # noqa: BLE001 - a report must not break the page
+        render_note(f"Live record against the backtest: not measured ({type(e).__name__}).")
+        return
+    if not result:
+        return
+    render_table_panel(live_record_rows(result), "system-live-record", "Live Calls Against The Backtest",
+                       units="closing Reads whose horizon has passed", windowed=False, label_col="Class",
+                       max_height=360, col_precision={"Independent": 1, "Live %": 0, "Backtest %": 0, "z": 1},
+                       sign_color_cols={"z"})
+    from core.trust import load_record
+    rec = load_record() or {}
+    h, lag, disc = int(rec.get("horizon") or 10), int(rec.get("lag") or 0), float(rec.get("breadth_discount") or 1)
+    render_note(f"Each closing Read of CHEAP or RICH is graded the way the backtest graded its calls: the "
+                f"move over {h} sessions entered {lag} session{'s' if lag != 1 else ''} after the Read, on "
+                f"the target's final prints. Calls on adjacent sessions share most of their window, so a "
+                f"target counts one independent call per horizon, and a class's count is divided by "
+                f"{disc:g} because its targets move together. "
+                f"A side is judged once it has {livecheck.MIN_INDEPENDENT} independent calls, and is below "
+                f"when its live hit rate is at least {livecheck.EVIDENCE_T:g} standard errors under the "
+                f"backtest's; the app then says so in the notice rail. Nothing is changed by it.")
+
+
 def _render_data_home(target: str, signal: dict) -> None:
     """The archive's state, and the Reads the ledger holds for this target."""
     state = data_store.status()
@@ -316,6 +355,7 @@ def _render_data_home(target: str, signal: dict) -> None:
                        else f", {lag['behind']} business days ago: it has stopped (see the notice above)."))
     else:
         render_note("Closing run: no closing Read kept yet; the first arrives after the next 04:01 IST run.")
+    _render_live_record()
     kept = ledger.history(target)
     if kept.empty:
         return

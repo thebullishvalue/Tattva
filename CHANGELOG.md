@@ -9,6 +9,28 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.8.3] — 2026-12-23 — *The close it never posted*
+### Fixed
+- **A session the source never posts is still read.** Tuesday 22 Dec had no closing Read: Yahoo never posted
+  that day's daily bar for most ETFs and the non-US indices (SPY's daily series went from 21 Dec to 23 Dec, more
+  than a day after the close), so both runs waited their three hours on 51 and 70 of 210 inputs and kept nothing.
+  The source's hourly series held the whole session. When the wait is spent, each missing close is now rebuilt
+  from the hourly bars (`data/hourly.py`): the last hourly close of the session the venue's calendar gives, only
+  if the bars reach the session's end. Measured against the source's daily closes over a month, every input
+  (3,068 sessions): median 0.02%, 99th percentile 0.39%, at most 1.2% (an NSE index; NSE's close is a 30-minute
+  average); crypto a median 0.03%. Currencies, futures (a settlement, up to 12% from the last trade), Treasury
+  yields and the volatility indices (VIX 10% once) are never rebuilt; Korea's hourly bars stop short of the
+  close, so the end check leaves KOSPI and KOSDAQ out. Run for 22 Dec against the live source: 135 closes
+  rebuilt, 205 of 210 open inputs printed, 28 Reads, the replay identical.
+### Added
+- **A store kind for rebuilt closes (`hourly`).** Kept apart from the source's prints and used only where the
+  panel has none (`data.fetcher.with_fills`): in the closing record, its replay and the app alike, so a daily
+  bar posted later wins. The Read's `note` says how many inputs were rebuilt, and the notice rail names the
+  sessions ("Closes rebuilt from hourly bars").
+### Changed
+- **The backup run does not wait again** for bars an earlier run already rebuilt: the session is measured with
+  the stored rebuilt closes.
+
 ## [3.8.2] — 2026-12-22 — *The session it says*
 ### Fixed
 - **The closing Reads are of the session that just closed.** The runs of 18 and 19 Dec dated every Read one

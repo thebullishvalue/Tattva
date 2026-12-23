@@ -316,6 +316,11 @@ KINDS = {
     # kept by the closing run so that a Read can be replayed exactly.
     "ohlcv": Kind("ohlcv", _tidy_versions, _combine_versions, lambda f: pd.DatetimeIndex(f["DATE"]),
                   _describe_versions, versioned=True),
+    # A session's close rebuilt from the source's hourly bars where it never
+    # posted the daily one (data/hourly.py): kept apart from the panel's prints,
+    # and used only where the panel has none.
+    "hourly": Kind("hourly", _tidy_versions, _combine_versions, lambda f: pd.DatetimeIndex(f["DATE"]),
+                   _describe_versions, versioned=True),
     "reads": Kind("reads", _tidy_reads, _combine_reads, lambda f: pd.DatetimeIndex(f["date"]),
                   lambda f: f"{len(f)} reads"),
 }

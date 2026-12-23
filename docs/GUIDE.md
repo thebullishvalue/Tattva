@@ -213,11 +213,30 @@ incomplete fetch and date every Read one session early. So before reading, the
 run measures the closed session as Mūla's gate does (of the instruments whose
 venue was open, at least 60% printed; a market holiday, with few venues open,
 counts as settled) and, while it falls short, pulls again every 15 minutes for
-up to three hours (`pipeline.closing.wait_for_source`). If the bars still have
-not come, it keeps the prints but no Read, rather than re-issue the session
-before, and a backup run at 11:01 IST (05:31 UTC), Tuesday to Saturday, keeps
-that night's Reads; after a good night the backup writes nothing new. Measured
-on every session since 2018, the check would have waited on none.
+up to three hours (`pipeline.closing.wait_for_source`). Measured on every
+session since 2018, the check would have waited on none.
+
+Sometimes the daily bar never comes: on 22 Dec 2026 SPY's daily series went
+from 21 Dec to 23 Dec, and so did most ETFs and the non-US indices, more than
+a day after the close, while the source's hourly series held the whole
+session. When the wait is spent, the run rebuilds each missing close from the
+hourly bars (`data/hourly.py`): the last hourly close of the session the
+venue's calendar gives, taken only if the bars reach the session's end.
+Currencies, futures (whose close is a settlement), Treasury yields and the
+volatility indices are never rebuilt; their daily bars arrive on time. Measured
+against the source's own daily closes over a month (3,068 sessions, every
+input), a rebuilt close is a median 0.02% away, 0.39% at the 99th percentile,
+1.2% at most (an NSE index, whose close is a 30-minute average); crypto a
+median 0.03%. The rebuilt closes are kept apart in the store (`hourly`) and
+fill only cells the source has no print for, in the closing record, its replay
+and the app alike, so a daily bar posted later wins. The Read's `note` says how
+many inputs were rebuilt, and the app's notice rail names the sessions. If even
+that leaves the session short, the run keeps the prints and no Read, rather
+than re-issue the session before. A backup run at 11:01 IST (05:31 UTC),
+Tuesday to Saturday, covers a night GitHub skipped; it measures the session
+with the closes already rebuilt, so it does not wait again, and after a good
+night it writes nothing new. On 22 Dec, rebuilt: 135 closes, 205 of 210 open
+inputs, 28 Reads, the replay identical.
 
 **Replaying a Read.** The closing run first keeps what it is about to read (the
 panel's prints through the closed session and each target's bars), then

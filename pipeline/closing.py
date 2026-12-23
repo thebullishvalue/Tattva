@@ -45,7 +45,8 @@ os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.path.expanduser("~"), "
 
 import pandas as pd
 
-from core.config import CATALOGUE_TARGETS, EPOCH, VERSION
+from core.config import (ALL_TARGETS, CATALOGUE_TARGETS, EPOCH, GLOBAL_MACRO_MAP, INDEX_TARGETS_MAP,
+                         MACRO_SYMBOLS_YF, VERSION)
 from core.logger_config import console
 from data import store
 from data.calendars import panel_session_matrix, resolve_exchange
@@ -59,6 +60,7 @@ from data.fetcher import (
     pack_mask,
     screen_glitches,
     unpack_mask,
+    with_fills,
 )
 from pipeline import ledger
 from pipeline.prep import config_for, fetch_window, prepare
@@ -116,6 +118,20 @@ SOURCE_WAIT = pd.Timedelta(minutes=15)
 SOURCE_WAIT_FOR = pd.Timedelta(hours=3)
 
 
+def _session_state(df: pd.DataFrame, through: pd.Timestamp):
+    """(names, admitted, venue open, printed) on ``through``; None if the session is absent."""
+    dates = pd.to_datetime(df["DATE"]).dt.normalize()
+    mask = unpack_mask((df.attrs or {}).get("printed"), df.index)
+    if mask is None or not (dates == through).any():
+        return None
+    names = [c for c in mask.columns if c != "DATE"]
+    upto = mask.loc[(dates <= through).to_numpy(), names]
+    row = mask.loc[(dates == through).to_numpy(), names].iloc[-1].to_numpy(dtype=bool)
+    admitted = (upto.sum(axis=0) >= MIN_PRINTS).to_numpy()
+    venue = panel_session_matrix(names, [through])[0]
+    return names, admitted, venue, row
+
+
 def session_coverage(df: pd.DataFrame, through: pd.Timestamp) -> tuple[int, int, bool]:
     """(printed, open, settled) for the session ``through`` in ``df``.
 
@@ -128,15 +144,10 @@ def session_coverage(df: pd.DataFrame, through: pd.Timestamp) -> tuple[int, int,
     short session with its venues open, the source's overnight gap, is not.
     A session absent from ``df`` counts as nothing printed.
     """
-    dates = pd.to_datetime(df["DATE"]).dt.normalize()
-    mask = unpack_mask((df.attrs or {}).get("printed"), df.index)
-    if mask is None or not (dates == through).any():
+    state = _session_state(df, through)
+    if state is None:
         return 0, 0, False
-    names = [c for c in mask.columns if c != "DATE"]
-    upto = mask.loc[(dates <= through).to_numpy(), names]
-    row = mask.loc[(dates == through).to_numpy(), names].iloc[-1].to_numpy(dtype=bool)
-    admitted = (upto.sum(axis=0) >= MIN_PRINTS).to_numpy()
-    venue = panel_session_matrix(names, [through])[0]
+    _, admitted, venue, row = state
     n_open = int((admitted & venue).sum())
     n_printed = int((admitted & venue & row).sum())
     complete = n_printed >= PANEL_MIN_COVERAGE * n_open and n_printed >= PANEL_MIN_PRINTS
@@ -144,14 +155,51 @@ def session_coverage(df: pd.DataFrame, through: pd.Timestamp) -> tuple[int, int,
     return n_printed, n_open, bool(complete or holiday)
 
 
-def wait_for_source(df, through, *, fetch, sleep=None, wait=SOURCE_WAIT, wait_for=SOURCE_WAIT_FOR):
+def unprinted(df: pd.DataFrame, through: pd.Timestamp) -> list[str]:
+    """The series whose venue was open on ``through`` and that have no print on it."""
+    state = _session_state(df, through)
+    if state is None:
+        return []
+    names, _, venue, row = state
+    return [n for n, v, p in zip(names, venue, row) if v and not p]
+
+
+#: Panel series name -> yfinance ticker, as the panel is built.
+SERIES_TICKERS = {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF, **INDEX_TARGETS_MAP, **ALL_TARGETS}
+
+
+def rebuild_closes(df: pd.DataFrame, through: pd.Timestamp, closes=None) -> pd.DataFrame | None:
+    """The missing closes of ``through`` from the source's hourly bars, as a one-row wide frame.
+
+    ``closes`` is ``data.hourly.session_closes`` (a test passes its own). None
+    when nothing could be rebuilt.
+    """
+    if closes is None:
+        from data.hourly import session_closes as closes
+    want = {n: SERIES_TICKERS[n] for n in unprinted(df, through) if n in SERIES_TICKERS}
+    if not want:
+        return None
+    try:
+        got = closes(want, through)
+    except Exception as e:  # noqa: BLE001 - no rebuilt close is no Read, as before
+        print(f"closing: hourly bars could not be read ({type(e).__name__}: {e})", file=sys.stderr)
+        return None
+    if not got:
+        return None
+    return pd.DataFrame([got], index=pd.DatetimeIndex([through], name="DATE"))
+
+
+def wait_for_source(df, through, *, fetch, fills=None, sleep=None, wait=SOURCE_WAIT, wait_for=SOURCE_WAIT_FOR):
     """Pull again every ``wait`` until ``through`` is settled or ``wait_for`` is spent.
 
     ``fetch()`` returns ``(df, err)`` like ``_fetch_panel``; a failed pull keeps
-    the last good frame. Returns the newest frame and whether it is settled.
+    the last good frame. ``fills`` are the closes already rebuilt from hourly
+    bars (by an earlier run of the night): the session is measured with them,
+    so a backup run does not wait again for bars the source never posted.
+    Returns the newest frame (without the fills) and whether it is settled.
     """
     sleep = sleep or time.sleep
-    printed, n_open, complete = session_coverage(df, through)
+    printed, n_open, complete = session_coverage(with_fills(df, fills), through)
     waited = pd.Timedelta(0)
     while not complete and waited + wait <= wait_for:
         print(f"closing: {through:%Y-%m-%d} has {printed} of {n_open} open instruments printed at the "
@@ -164,7 +212,7 @@ def wait_for_source(df, through, *, fetch, sleep=None, wait=SOURCE_WAIT, wait_fo
             df = got
         else:
             print(f"closing: pull failed while waiting ({err}); keeping the last one", file=sys.stderr)
-        printed, n_open, complete = session_coverage(df, through)
+        printed, n_open, complete = session_coverage(with_fills(df, fills), through)
     if complete:
         print(f"closing: {through:%Y-%m-%d} settled at the source, {printed} of {n_open} open instruments printed")
     else:
@@ -213,13 +261,15 @@ def ohlcv_of(wide: pd.DataFrame | None, ticker: str | None) -> pd.DataFrame | No
 
 
 def record_panel(asof, through: pd.Timestamp) -> pd.DataFrame | None:
-    """The model matrix built from the stored prints seen by ``asof``, through ``through``."""
+    """The model matrix built from the stored prints seen by ``asof``, through ``through``,
+    with the closes rebuilt from hourly bars seen by then where no print exists."""
     prints = store.archived("panel", asof=asof)
     if prints is None or prints.empty:
         return None
     df = _merge_archive(None, prints, pd.Timestamp(EPOCH))
     if df is None or df.empty:
         return None
+    df = with_fills(df, store.archived("hourly", asof=asof))
     df = screen_glitches(settled_panel(df, through))
     df.attrs["source"] = "record"
     df.attrs["panel_fingerprint"] = _panel_fingerprint(df.set_index("DATE"))
@@ -271,8 +321,18 @@ def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None
         verdict=verdict, target=target, ticker=prep.report.get("ticker") or ticker, asof=asof,
         price=(res.signal or {}).get("actual"), panel=(df.attrs or {}).get("panel_fingerprint"),
         swayam_breadth=breadth_at(res.swayam_daily, asof), precedent=res.precedent_summary,
-        issued_at=issued_at, issued_by="close",
-        note=CRYPTO_NOTE if resolve_exchange(ticker) == "CRYPTO" else None)
+        issued_at=issued_at, issued_by="close", note=read_note(df, ticker, asof))
+
+
+def read_note(df: pd.DataFrame, ticker: str | None, asof) -> str | None:
+    """The row's ``note``: crypto's read time, and how many inputs of the session were
+    rebuilt from hourly bars (``data.hourly``) because the source posted no daily bar."""
+    parts = [CRYPTO_NOTE] if resolve_exchange(ticker) == "CRYPTO" else []
+    day = f"{pd.Timestamp(asof):%Y-%m-%d}"
+    n = sum(day in days for days in ((df.attrs or {}).get("hourly") or {}).values())
+    if n:
+        parts.append(f"{n} inputs' closes rebuilt from hourly bars (no daily bar posted)")
+    return "; ".join(parts) or None
 
 
 def main(targets=None) -> int:
@@ -294,8 +354,19 @@ def main(targets=None) -> int:
         return 1
     store.wait()                                   # the fetch's own save of settled sessions
     through = closed_through(pd.Timestamp.now(tz="UTC"))
-    df, settled = wait_for_source(df, through, fetch=lambda: _fetch_panel(*fetch_window(), force=True))
+    fills = store.archived("hourly")
+    df, settled = wait_for_source(df, through, fills=fills,
+                                  fetch=lambda: _fetch_panel(*fetch_window(), force=True))
     store.wait()
+    if not settled:
+        rebuilt = rebuild_closes(with_fills(df, fills), through)
+        if rebuilt is not None:
+            store.save("hourly", rebuilt, background=False)
+            fills = store.archived("hourly")
+            printed, n_open, settled = session_coverage(with_fills(df, fills), through)
+            print(f"closing: {rebuilt.shape[1]} closes of {through:%Y-%m-%d} rebuilt from hourly bars; "
+                  f"{printed} of {n_open} open instruments now printed"
+                  + ("" if settled else ", still short"))
     newest = pd.to_datetime(df["DATE"]).max()
     cut = settled_panel(df, through)
     print(f"closing: live panel {cut.shape[0]} sessions x {cut.shape[1] - 1} series, "
@@ -323,7 +394,7 @@ def main(targets=None) -> int:
     if not settled:
         # Every Read would fall back to the session before, already kept by the
         # night before: re-issuing it adds nothing and replaces a Read made in
-        # time. The prints are kept; the 05:31 UTC run keeps this night's Reads.
+        # time. The prints are kept; the 05:31 UTC run tries again.
         print(f"closing: no Read kept; {through:%Y-%m-%d} is left to the next run")
         return 0
 

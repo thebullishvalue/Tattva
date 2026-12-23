@@ -1119,14 +1119,53 @@ def screen_glitches(df: pd.DataFrame | None) -> pd.DataFrame | None:
     return out
 
 
+def with_fills(df: pd.DataFrame | None, fills: pd.DataFrame | None) -> pd.DataFrame | None:
+    """``df`` with the closes rebuilt from hourly bars (``data.hourly``) where it has no print.
+
+    A print of the source's, posted before or after, always wins. Only the cells
+    the fills change differ, and what follows them carries the filled value
+    forward until the next print. ``attrs["hourly"]`` names each filled cell,
+    {series: [YYYY-MM-DD, ...]}; the fingerprint follows the content.
+    """
+    if df is None or df.empty or fills is None or fills.empty:
+        return df
+    prints = _prints(df)
+    f = fills.reindex(columns=[c for c in fills.columns if c in prints.columns])
+    f = f[f.index.isin(prints.index)]
+    gaps = f.notna() & prints.reindex(index=f.index, columns=f.columns).isna()
+    if not gaps.to_numpy().any():
+        return df
+    merged = _merge_archive(None, prints.combine_first(f.where(gaps)), pd.Timestamp(prints.index.min()))
+    keep = pd.to_datetime(merged["DATE"]).isin(pd.to_datetime(df["DATE"])).to_numpy()
+    mask = unpack_mask(merged.attrs.get("printed"), merged.index)
+    merged = merged.loc[keep].reset_index(drop=True)
+    attrs = dict(df.attrs or {})
+    attrs["printed"] = pack_mask(mask.loc[keep].reset_index(drop=True)) if mask is not None else None
+    attrs["hourly"] = {c: [f"{d:%Y-%m-%d}" for d in gaps.index[gaps[c]]] for c in gaps.columns if gaps[c].any()}
+    merged.attrs = attrs
+    merged.attrs["panel_fingerprint"] = _panel_fingerprint(merged.set_index("DATE"))
+    return merged
+
+
+def _stored_fills() -> pd.DataFrame | None:
+    """The store's rebuilt closes, or None without a store."""
+    try:
+        from data import store
+        return store.archived("hourly") if store.store() is not None else None
+    except Exception:  # noqa: BLE001 - a fill is an addition, never a reason to fail the panel
+        return None
+
+
 def fetch_commodity_dataset(
     start_date: pd.Timestamp | str,
     end_date: pd.Timestamp | str,
     force: bool = False,
 ) -> tuple[pd.DataFrame | None, str | None]:
-    """The shared model matrix (:func:`_fetch_panel`), source errors set aside (:func:`screen_glitches`)."""
+    """The shared model matrix (:func:`_fetch_panel`), with the closing run's rebuilt closes
+    where the source posted no daily bar (:func:`with_fills`) and source errors set aside
+    (:func:`screen_glitches`)."""
     df, err = _fetch_panel(start_date, end_date, force=force)
-    return screen_glitches(df), err
+    return screen_glitches(with_fills(df, _stored_fills())), err
 
 
 def _fetch_panel(

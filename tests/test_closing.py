@@ -255,3 +255,45 @@ def test_a_settled_session_does_not_wait():
     df, settled = closing.wait_for_source(_session_panel(day, 40), day,
                                           fetch=lambda: pytest.fail("pulled"), sleep=lambda s: pytest.fail("slept"))
     assert settled
+
+
+# ── closes rebuilt from hourly bars ──────────────────────────────────────────
+def test_the_missing_closes_are_asked_for_and_kept_as_one_row():
+    day = pd.Timestamp("2026-12-18")
+    df = _session_panel(day, 10)
+    asked = {}
+
+    def closes(want, d):
+        asked.update(want)
+        return {n: 1.5 for n in want}
+
+    rebuilt = closing.rebuild_closes(df, day, closes=closes)
+    assert sorted(asked) == sorted(_NYSE[10:])
+    assert list(rebuilt.index) == [day] and rebuilt.shape == (1, 30)
+    from data.fetcher import with_fills
+    assert closing.session_coverage(with_fills(df, rebuilt), day) == (40, 40, True)
+
+
+def test_a_failed_hourly_read_rebuilds_nothing():
+    day = pd.Timestamp("2026-12-18")
+
+    def closes(want, d):
+        raise ValueError("rate limited")
+
+    assert closing.rebuild_closes(_session_panel(day, 10), day, closes=closes) is None
+
+
+def test_a_backup_run_does_not_wait_for_closes_already_rebuilt():
+    day = pd.Timestamp("2026-12-18")
+    fills = pd.DataFrame([{n: 1.5 for n in _NYSE[10:]}], index=pd.DatetimeIndex([day], name="DATE"))
+    df, settled = closing.wait_for_source(_session_panel(day, 10), day, fills=fills,
+                                          fetch=lambda: pytest.fail("pulled"), sleep=lambda s: pytest.fail("slept"))
+    assert settled
+
+
+def test_the_read_says_how_many_inputs_were_rebuilt():
+    df = _session_panel(pd.Timestamp("2026-12-18"), 40)
+    df.attrs["hourly"] = {"A": ["2026-12-18"], "B": ["2026-12-18", "2026-12-17"], "C": ["2026-12-17"]}
+    assert closing.read_note(df, "SPY", pd.Timestamp("2026-12-18")) == \
+        "2 inputs' closes rebuilt from hourly bars (no daily bar posted)"
+    assert closing.read_note(df, "BTC-USD", pd.Timestamp("2026-12-16")) == closing.CRYPTO_NOTE

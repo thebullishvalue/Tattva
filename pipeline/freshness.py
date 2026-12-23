@@ -176,6 +176,21 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         f"{'It is' if len(_set) == 1 else 'They are'} treated as no print (the previous one is "
                         f"carried); the source's value stays in the archive.",
                     )
+                # Closes rebuilt from hourly bars (data.hourly) where the source
+                # never posted the session's daily bar.
+                _hr = {}
+                for c, days in ((df.attrs or {}).get("hourly") or {}).items():
+                    for d in days:
+                        if d in _recent:
+                            _hr[d] = _hr.get(d, 0) + 1
+                if _hr:
+                    _notice(
+                        "info", "Closes rebuilt from hourly bars",
+                        f"The source posted no daily bar for "
+                        f"{', '.join(f'{n} inputs on {_day(d)}' for d, n in sorted(_hr.items()))}; their closes "
+                        f"were taken from its hourly bars, which match its daily closes to a median 0.02% (at "
+                        f"most about 1%). A daily bar posted later replaces them.",
+                    )
                 _unc = _gl.get("unconfirmed") or []
                 if _unc:
                     _notice(

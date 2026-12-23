@@ -7,6 +7,8 @@
 # taken the day's ETF, crypto and non-US index bars away before posting the
 # final ones; the run then waits for them, pulling every 15 minutes for up to
 # three hours (pipeline/closing.py, wait_for_source), hence the long timeout.
+# A close the source never posts is then rebuilt from its hourly bars
+# (data/hourly.py) and kept apart in the store.
 # A run at any hour reads only closed sessions. The 05:31 UTC run, Tuesday to
 # Saturday, is the backup for a night GitHub skipped: after a good night it
 # writes nothing new. Run it by hand from the Actions tab (Run workflow) at

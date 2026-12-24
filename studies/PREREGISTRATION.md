@@ -65,3 +65,61 @@ candidate added after this registration to `t ≥ 2.0 + 0.25 × (number added)`.
 - Reading the holdout for any purpose other than the one `--final` run.
 - Reporting a per-class or per-target result as a promotion. Per-class
   figures are printed for information; the bar is the pooled one.
+
+---
+
+## Second registration — 2026-12-24: can the price's own trend earn a call?
+
+Written and committed **before** `studies/trend_study.py` exists or any of its
+numbers have been computed. The first registration's candidates (C0–C6) all
+failed its development bar; every reading the system displays was measured at
+10 sessions in December 2026 with no directional content
+(`docs/ENGINE_AUDIT_2026_12.md`). This registration asks a different question:
+whether the documented time-series trend effect (Moskowitz, Ooi and Pedersen
+2012; Hurst, Ooi and Pedersen 2017) is present in this universe strongly
+enough to license a call under this system's own grader.
+
+### Candidates (fixed)
+
+| ID | Reading | Claim rule |
+|---|---|---|
+| T1 | twelve-month trend, skipping the last month | every session: buy if log P(t−21) − log P(t−252) > 0, sell if < 0; h = 21 |
+| T2 | three-month trend | every session: buy if log P(t) − log P(t−63) > 0, sell if < 0; h = 21 |
+
+Two candidates are added, so the development bar is **t ≥ 2.0 + 0.25 × 2 = 2.5**.
+
+### Sample
+
+- Targets: `studies.pooled_record.graded_targets()` (the 27 prices of the call record).
+- Prices: each target's `pipeline.prep.prepare(df, target).price` on the kept panel
+  (`tattva-data`, through 2026-12-23).
+- Published: every session on which the rule is defined (252 or 63 prior sessions).
+- **Holdout: every session dated 2025-11-12 or later** (a fixed date, not a count,
+  so it cannot move as the panel grows). The development run truncates each price
+  series at the day before it, so no development claim's forward window reads it.
+
+### Grading and bar
+
+Exactly `convergence.intelligence.claim_outcomes` (entered at the close of
+t + EXECUTION_LAG, excess over always holding the claimed direction on that
+target) pooled by `studies.pooled_record.pool`, as in the first registration, and
+the same three conditions: pooled t ≥ 2.5, hit rate above base, positive mean
+excess in at least 4 of 6 consecutive blocks.
+
+One condition is **added** (it can only make passing harder): the cross-target
+dependence the pool's fixed discount of 2 approximates is measured directly.
+Each session's claims are averaged across all targets (one number per date),
+those daily means are taken every h sessions (non-overlapping), and the t of
+their mean must also be ≥ 2.5.
+
+A candidate that clears development is read once on the holdout
+(`--final T?`); it passes if the holdout's mean excess is positive and its hit
+rate is above base. Only then may it be proposed as a call, and it would enter
+the call record and the licence per asset class and side like any other.
+
+### Reported for information only (not a promotion)
+
+Per class and side; horizons 5, 10, 21 and 63 sessions; and, for sizing rather
+than direction, each class's Sharpe ratio of holding long with exposure scaled
+by the inverse of the trailing 21-session variance (capped at 2×) against
+holding long unscaled.

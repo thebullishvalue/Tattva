@@ -559,7 +559,7 @@ def test_the_screen_and_the_rescale_are_said_in_words():
     assert "UUP (x0.5)" in body and "Copper (14 Dec 2026)" in body and "1 print jumped" in body
 
 
-# ── 3.9.2: growth guard ─────────────────────────────────────────────────────
+# ── 3.9.3: growth guard ─────────────────────────────────────────────────────
 
 def test_a_write_that_would_lose_a_stored_version_is_refused(gh, monkeypatch):
     store.save("panel", _panel(), background=False, seen=pd.Timestamp("2026-12-01", tz="UTC"))

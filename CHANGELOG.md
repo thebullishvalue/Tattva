@@ -9,7 +9,7 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
-## [3.9.2] — 2026-12-24 — *A history that stays small*
+## [3.9.3] — 2026-12-24 — *A history that stays small*
 ### Added
 - **A guard on every write to the data repository** (`data/store.py`). Each write of a month file adds the
   whole file to `tattva-data`'s git history; months are small (~25 KB), so the risk is a bug that rewrites
@@ -26,6 +26,16 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
   2026 close, 23 Dec 02:43–05:00 UTC), about a dozen commits a waiting night of prices that were never a
   close. The polls now keep nothing; the record is saved once, just before the Reads, and replay is unchanged.
   On the real store, a run made to wait two polls wrote three files.
+
+---
+
+## [3.9.2] — 2026-12-24 — *A bar named by default*
+### Fixed
+- **The shared default hover names a bar lying down.** A horizontal bar with no hover of its own was given the
+  shared default, which formats the y value: on a bar lying down that is its name, so the hover printed "—"
+  where the holding belonged (Samhita's Risk & Return Contribution read "— · −0.10%", fixed there in its own
+  chart). The default now reads the figure from x and names the bar, "GOLDIETF: −0.28", so a chart added later
+  without a hover cannot fall into it. Upright bars and hand-written hovers are unchanged.
 
 ---
 

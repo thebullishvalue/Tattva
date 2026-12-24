@@ -307,3 +307,23 @@ def test_the_wait_ends_before_the_closed_session_moves_on():
     assert closing.wait_budget(day, pd.Timestamp("2026-12-23 20:03", tz="UTC")) == pd.Timedelta(minutes=132)
     assert closing.wait_budget(day, pd.Timestamp("2026-12-23 22:20", tz="UTC")) == pd.Timedelta(0)
     assert closing.closed_through(pd.Timestamp("2026-12-23 22:14", tz="UTC")) == day
+
+
+def test_the_growth_line_warns_past_its_marks(monkeypatch, capsys):
+    from data import store
+    monkeypatch.setattr(store, "growth", lambda: {"files": 3, "created": 50 * 1024, "rewritten": 25 * 1024,
+                                                  "repo_mb": 12.0, "day": "2026-12-24"})
+    closing.report_growth()
+    out = capsys.readouterr().out
+    assert "store wrote 3 files, 75 KB (25 KB rewriting kept months); repository 12.0 MB" in out
+    assert "::warning::" not in out
+    monkeypatch.setattr(store, "growth", lambda: {"files": 200, "created": 0, "rewritten": 5 * 2**20,
+                                                  "repo_mb": 900.0, "day": "2026-12-24"})
+    closing.report_growth()
+    out = capsys.readouterr().out
+    assert out.count("::warning::") == 2
+
+
+def test_the_wait_polls_keep_nothing(monkeypatch):
+    import inspect
+    assert "keep=False" in inspect.getsource(closing.main)

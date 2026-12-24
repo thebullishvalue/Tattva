@@ -9,6 +9,26 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.9.2] — 2026-12-24 — *A history that stays small*
+### Added
+- **A guard on every write to the data repository** (`data/store.py`). Each write of a month file adds the
+  whole file to `tattva-data`'s git history; months are small (~25 KB), so the risk is a bug that rewrites
+  many of them again and again, as cost Sanket about 4 GB a year before v12.1.1. A write that would drop or
+  alter a stored version or a kept Read is refused, and one process rewrites at most 8 MB of existing month
+  files a UTC day (one restatement of the whole panel fits; creating a month is not counted). A refusal shows
+  as the archive's error on the System page, and the closing run then keeps no Read.
+- **The closing run reports its growth.** It ends with what it wrote (files, KB, how much rewrote kept
+  months) and the repository's size, as a GitHub warning annotation past 2 MB in a night or 500 MB in all.
+  Today: 16 MB in all, a normal night three files and ~70 KB.
+### Fixed
+- **The closing run saves the panel once while it waits.** Each 15-minute poll used to save the settled
+  prints, so a futures bar the source was still forming was kept as up to ten revisions (Crude Oil's 22 Dec
+  2026 close, 23 Dec 02:43–05:00 UTC), about a dozen commits a waiting night of prices that were never a
+  close. The polls now keep nothing; the record is saved once, just before the Reads, and replay is unchanged.
+  On the real store, a run made to wait two polls wrote three files.
+
+---
+
 ## [3.9.1] — 2026-12-24 — *A bar hovers as itself*
 ### Fixed
 - **A bar lying down hovers as itself.** A chart of horizontal bars took the shared x hover, which is headed

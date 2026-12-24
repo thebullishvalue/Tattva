@@ -347,6 +347,29 @@ def read_note(df: pd.DataFrame, ticker: str | None, asof) -> str | None:
     return "; ".join(parts) or None
 
 
+GROWTH_WARN_MB = 2.0      # a night writes ~0.1 MB; more than this is worth a look
+
+
+def report_growth() -> None:
+    """One line on what this run added to the data repository's history, and its size; a
+    GitHub warning annotation when either is past its mark (the run still succeeds)."""
+    try:
+        g = store.growth()
+    except Exception as e:  # noqa: BLE001 - a report must not fail the run
+        print(f"closing: store growth not measured ({type(e).__name__})", file=sys.stderr)
+        return
+    wrote = (g["created"] + g["rewritten"]) / 2**20
+    size = "size unknown" if g["repo_mb"] is None else f"repository {g['repo_mb']:.1f} MB"
+    print(f"closing: store wrote {g['files']} files, {wrote * 1024:.0f} KB "
+          f"({g['rewritten'] / 1024:.0f} KB rewriting kept months); {size}")
+    if wrote > GROWTH_WARN_MB:
+        print(f"::warning::The closing run added {wrote:.1f} MB to the data repository's history "
+              f"(a night is ~0.1 MB). Look for a write that repeats.")
+    if g["repo_mb"] is not None and g["repo_mb"] > store.REPO_WARN_MB:
+        print(f"::warning::The data repository is {g['repo_mb']:.0f} MB "
+              f"(GitHub recommends under 1 GB).")
+
+
 def main(targets=None) -> int:
     console.enabled = True
     store.configure()
@@ -369,7 +392,7 @@ def main(targets=None) -> int:
     fills = store.archived("hourly")
     df, settled = wait_for_source(df, through, fills=fills,
                                   wait_for=wait_budget(through, pd.Timestamp.now(tz="UTC")),
-                                  fetch=lambda: _fetch_panel(*fetch_window(), force=True))
+                                  fetch=lambda: _fetch_panel(*fetch_window(), force=True, keep=False))
     store.wait()
     if not settled:
         rebuilt = rebuild_closes(with_fills(df, fills), through)
@@ -409,12 +432,14 @@ def main(targets=None) -> int:
         # night before: re-issuing it adds nothing and replaces a Read made in
         # time. The prints are kept; the 05:31 UTC run tries again.
         print(f"closing: no Read kept; {through:%Y-%m-%d} is left to the next run")
+        report_growth()
         return 0
 
     issued_at = pd.Timestamp.now(tz="UTC")
     if closed_through(issued_at) != through:
         print(f"closing: the closed session moved past {through:%Y-%m-%d} during the run; no Read kept "
               f"(a Read issued now would replay as of {closed_through(issued_at):%Y-%m-%d})", file=sys.stderr)
+        report_growth()
         return 0
     rec = record_panel(issued_at, through)
     wide = record_bars(issued_at, through)
@@ -458,6 +483,7 @@ def main(targets=None) -> int:
         print(f"closing: live vs backtest: {livecheck.summary(livecheck.live_vs_backtest(store.archived('reads'), store.archived('panel')))}")
     except Exception as e:  # noqa: BLE001 - a report, never a reason to fail the night
         print(f"closing: live vs backtest not measured ({type(e).__name__}: {e})", file=sys.stderr)
+    report_growth()
     return REPLAY_MISMATCH if check["mismatch"] else 0
 
 

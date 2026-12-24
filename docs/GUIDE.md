@@ -160,6 +160,18 @@ How a run uses it:
   and the archive keeps the earlier value beside it; a stored print fills every
   cell the pull has none for. A revision more than five sessions after the
   close is unusual, and a notice counts it.
+- **The history stays small.** Every write of a month file adds the whole file
+  to `tattva-data`'s git history, which cannot be trimmed through the API. A
+  month is about 25 KB and a normal night writes three of them (~70 KB), so the
+  repository grows by tens of MB a year. Two rules keep a bug from changing
+  that: a write that would drop or alter a stored version or a kept Read is
+  refused, and one process rewrites at most 8 MB of existing months a UTC day
+  (enough to restate the whole panel once, as a rescaled series does; creating
+  a new month does not count). A refusal shows on the System page as the
+  archive's error, and the closing run then keeps no Read. The closing run
+  saves the panel once while it waits for the source's bars, just before its
+  Reads, not at every poll, and ends with one line on what it wrote and the
+  repository's size, as a warning annotation past 2 MB a night or 500 MB in all.
 - **A series the source rescaled** (an ETF's split, a unit change: the source
   restates the whole history) would arrive on the new scale over the live pull's
   120 days while the stored history stays on the old one, a false jump in every

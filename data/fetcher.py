@@ -1172,6 +1172,7 @@ def _fetch_panel(
     start_date: pd.Timestamp | str,
     end_date: pd.Timestamp | str,
     force: bool = False,
+    keep: bool = True,
 ) -> tuple[pd.DataFrame | None, str | None]:
     """The shared model matrix: the archive's settled prints, and a live pull for the rest.
 
@@ -1180,7 +1181,9 @@ def _fetch_panel(
     starts ``ARCHIVE_OVERLAP_DAYS`` before the archive's last session (the
     whole window when the archive is empty, stale, or lacks a column the
     universe now holds), the two are merged by :func:`_merge_archive`, and the
-    settled sessions (all but the newest) are saved back in the background.
+    settled sessions (all but the newest) are saved back in the background
+    (not with ``keep=False``: the closing run's polls while it waits, whose
+    record is saved once, just before its Reads).
     When the live pull fails outright, the archive alone is served, with
     ``attrs["source"] == "archive"``.
     """
@@ -1222,7 +1225,7 @@ def _fetch_panel(
         df.attrs.setdefault("archive", {})["rescaled"] = {k: v for k, v in rescaled.items() if k in df.columns}
     if df is None or df.empty:
         return None, err or "The archive and the live pull were both empty."
-    if live is not None and len(df) > 1:
+    if keep and live is not None and len(df) > 1:
         settled = _prints(df).iloc[:-1]
         store.save("panel", settled)
     return df, None

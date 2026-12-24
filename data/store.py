@@ -139,6 +139,15 @@ class GitHubStore:
             raise StoreError(f"GitHub answered {r.status_code} reading {self.repo}/{self.path}/{rel}")
         return r.content, blob_sha(r.content)
 
+    def size_kb(self) -> int | None:
+        """The repository's size as GitHub reports it (KB, history included; updated lazily)."""
+        try:
+            r = self.http.get(f"{API}/repos/{self.repo}", headers=self._headers("application/vnd.github+json"),
+                              timeout=_TIMEOUT)
+        except requests.RequestException:
+            return None
+        return int(r.json().get("size")) if r.status_code == 200 else None
+
     def put(self, rel: str, data: bytes, sha: str | None, message: str) -> str:
         """Commit ``data`` over the file whose sha is ``sha`` (None: create it). Returns the new sha."""
         body = {"message": message, "content": base64.b64encode(data).decode("ascii")}
@@ -409,6 +418,7 @@ class _State:
     shas: dict = field(default_factory=dict)      # file name -> sha, as last seen in the repository
     held: dict = field(default_factory=dict)      # month -> the frame the repository holds
     error: str | None = None                      # the last failure, until a later success
+    refused: str | None = None                    # a write that would have lost stored data (kept until restart)
     saved_at: pd.Timestamp | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -526,6 +536,83 @@ def archived(kind_name: str, asof=None) -> pd.DataFrame | None:
     return kind.tidy(pd.concat(frames, ignore_index=True))
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# GROWTH: what a write may do to the repository's history
+# ══════════════════════════════════════════════════════════════════════════════
+# Every write of a month file adds the whole file to git's history, and the
+# contents API cannot delete history. A month is small (~25 KB), so the cost
+# is a bug that rewrites many months over and over. Two rules hold every write:
+# a stored version or kept Read is never dropped or altered (the store only
+# grows), and one process rewrites at most REWRITE_BUDGET of existing files a
+# UTC day (creating a month is the data itself and is not counted). A refused
+# write is named on the System page and in the closing run's log; the months
+# stay as they are and the next write tries again.
+
+REWRITE_BUDGET = 8 * 2**20      # one rewrite of the whole store (~4 MB of panel) fits, a loop of them does not
+REPO_WARN_MB = 500              # GitHub recommends keeping a repository under 1 GB
+
+
+@dataclass
+class _Written:
+    day: str = ""
+    created: int = 0            # bytes of new month files
+    rewritten: int = 0          # bytes of existing month files written again
+    files: int = 0
+
+
+_written = _Written()
+_written_lock = threading.Lock()
+
+
+def written() -> dict:
+    """What this process has written today (UTC): files, bytes created, bytes rewritten."""
+    with _written_lock:
+        today = f"{pd.Timestamp.now(tz='UTC'):%Y-%m-%d}"
+        if _written.day != today:
+            return {"day": today, "files": 0, "created": 0, "rewritten": 0}
+        return {"day": _written.day, "files": _written.files, "created": _written.created,
+                "rewritten": _written.rewritten}
+
+
+def _account(nbytes: int, rewrite: bool) -> str | None:
+    """Count a write about to be made; a reason when it would pass today's rewrite budget."""
+    with _written_lock:
+        today = f"{pd.Timestamp.now(tz='UTC'):%Y-%m-%d}"
+        if _written.day != today:
+            _written.day, _written.created, _written.rewritten, _written.files = today, 0, 0, 0
+        if rewrite and _written.rewritten + nbytes > REWRITE_BUDGET:
+            return (f"today's rewrites would pass {REWRITE_BUDGET // 2**20} MB "
+                    f"({_written.rewritten / 2**20:.1f} MB already); refused to keep the history small")
+        if rewrite:
+            _written.rewritten += nbytes
+        else:
+            _written.created += nbytes
+        _written.files += 1
+        return None
+
+
+def _keeps(kind: Kind, held: pd.DataFrame | None, merged: pd.DataFrame) -> str | None:
+    """None when ``merged`` keeps everything ``held`` holds; else what it would lose."""
+    if held is None or held.empty:
+        return None
+    if kind.versioned:
+        key = ["DATE", "series", "seen"]
+        j = held[key + ["value"]].merge(merged[key + ["value"]], on=key, how="left", suffixes=("", "_new"))
+        lost = int((j["value_new"].isna() | ~_same_value(j["value"], j["value_new"])).sum())
+        return f"{lost} stored versions would be dropped or altered" if lost else None
+    key = ["date", "target"]
+    gone = held[key].merge(merged[key].drop_duplicates(), on=key, how="left", indicator=True)
+    lost = int((gone["_merge"] == "left_only").sum())
+    return f"{lost} kept Reads would be dropped" if lost else None
+
+
+def growth(st_: GitHubStore | None = None) -> dict:
+    """This process's writes today, and the repository's size (MB; None when GitHub does not say)."""
+    st_ = st_ or _store
+    kb = st_.size_kb() if st_ is not None else None
+    return {**written(), "repo_mb": None if kb is None else kb / 1024}
+
+
 def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True, seen=None) -> list[str]:
     """Upload every month whose merge with the stored month differs from it. Returns those months.
 
@@ -554,6 +641,11 @@ def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True, seen=N
                     continue
             merged = combine(held, ours)
             if digest(merged) != digest(held):
+                lost = _keeps(kind, held, merged)
+                if lost:
+                    state.refused = f"{kind.name} {m}: {lost}; not written"
+                    log.error("Archive write refused (%s %s): %s.", kind.name, m, lost)
+                    continue
                 shards[m] = merged
     if not shards:
         return []
@@ -587,6 +679,9 @@ def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict,
     try:
         for m, shard in shards.items():
             name = f"{m}.parquet"
+            over = _account(len(_to_bytes(kind, shard)), rewrite=name in state.shas)
+            if over:
+                raise StoreError(f"{kind.name}/{name}: {over}")
             for _ in range(3):
                 try:
                     data = _to_bytes(kind, shard)
@@ -627,6 +722,8 @@ def status() -> dict:
         s = _state.get(name)
         if s is None:
             continue
+        if s.refused:
+            errors.append(s.refused)
         if s.error:
             errors.append(f"{name}: {s.error}")
         if s.saved_at is not None:

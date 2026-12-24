@@ -557,3 +557,59 @@ def test_the_screen_and_the_rescale_are_said_in_words():
     assert {"Source errors set aside", "A newest print looks out of line", "The source rescaled a series"} <= titles
     assert "USD/ZAR (08 Dec 2026)" in body and "USD/VND" not in body          # only the recent stretch
     assert "UUP (x0.5)" in body and "Copper (14 Dec 2026)" in body and "1 print jumped" in body
+
+
+# ── 3.9.2: growth guard ─────────────────────────────────────────────────────
+
+def test_a_write_that_would_lose_a_stored_version_is_refused(gh, monkeypatch):
+    store.save("panel", _panel(), background=False, seen=pd.Timestamp("2026-12-01", tz="UTC"))
+    puts = gh.puts
+    real = store.KINDS["panel"]
+    lossy = store.Kind("panel", real.tidy, lambda held, ours: real.tidy(ours), real.dates, real.describe,
+                       versioned=True)       # a combine that forgets what was stored
+    monkeypatch.setitem(store.KINDS, "panel", lossy)
+    p = _panel(); p.iloc[-1] += 1
+    assert store.save("panel", p, background=False) == []
+    assert gh.puts == puts
+    assert "stored versions would be dropped" in store.status()["error"]
+
+
+def test_a_kept_read_is_never_dropped():
+    kind = store.KINDS["reads"]
+    held = kind.tidy(pd.DataFrame([{"date": "2026-12-22", "target": "Gold", "issued_by": "close",
+                                    "issued_at": "2026-12-23"}]))
+    assert store._keeps(kind, held, held.iloc[0:0]) == "1 kept Reads would be dropped"
+    assert store._keeps(kind, held, held) is None
+
+
+def test_rewrites_past_the_daily_budget_are_refused_and_named(gh, monkeypatch):
+    monkeypatch.setattr(store, "_written", store._Written())
+    store.save("panel", _panel(), background=False)                 # creates: not counted
+    assert store.written()["rewritten"] == 0 and store.written()["created"] > 0
+    monkeypatch.setattr(store, "REWRITE_BUDGET", 1)                  # any rewrite is over it
+    p = _panel(); p.iloc[-1] += 1
+    puts = gh.puts
+    store.save("panel", p, background=False)
+    assert gh.puts == puts and "refused to keep the history small" in store.status()["error"]
+
+
+def test_growth_reports_the_repository_size(gh, monkeypatch):
+    gh.size_kb = 2048
+    monkeypatch.setattr(store.GitHubStore, "size_kb", lambda self: gh.size_kb)
+    g = store.growth()
+    assert g["repo_mb"] == 2.0 and set(g) >= {"files", "created", "rewritten"}
+
+
+def test_the_fetch_keeps_nothing_when_told_not_to(gh, monkeypatch):
+    store.save("panel", _panel(days=30), background=False)
+    full = _panel(days=45)
+    live = full.reset_index()
+    live.attrs = {"source": "live"}
+    monkeypatch.setattr(fetcher, "_assemble_dataset", lambda *a, **k: (live.copy(), None))
+    puts = gh.puts
+    df, _ = fetcher._fetch_panel(full.index[0], full.index[-1], keep=False)
+    store.wait()
+    assert df is not None and gh.puts == puts
+    fetcher._fetch_panel(full.index[0], full.index[-1])
+    store.wait()
+    assert gh.puts > puts

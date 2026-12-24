@@ -921,7 +921,7 @@ _TABLE_FONTS = ("https://fonts.googleapis.com/css2?"
 
 from core.semantics import (CLAIM_SIGMA as _CLAIM_SIGMA,  # noqa: E402
                             DEEP_SIGMA as _DEEP_SIGMA, claim_direction as _claim_direction)
-from core.trust import LICENCE_T as _LICENCE_T, is_licensed as _is_licensed  # noqa: E402
+from core.trust import LICENCE_T as _LICENCE_T, licence as _licence, licence_t as _licence_t  # noqa: E402
 from convergence.intelligence import EVIDENCE_T as _EVIDENCE_T  # noqa: E402
 
 
@@ -1030,6 +1030,7 @@ def build_hero_verdict(
     min_precedent_n: int = 8,
     read: dict | None = None,
     mask_inferred: bool = False,
+    live: dict | None = None,
 ) -> dict:
     """The verdict: a valuation state, whether a call is licensed, and the evidence.
 
@@ -1048,7 +1049,10 @@ def build_hero_verdict(
     action, headline, followed, context, limit, evidence, caveat, trust,
     horizon_days}``.
     ``signal`` is BUY / SELL only when the called side of the class record is
-    licensed (``core.trust.is_licensed``); otherwise it is the state word.
+    licensed (``core.trust.licence``: its backtest clears AND ``live``, the
+    live record's judgement of that class and side, confirms it); otherwise it
+    is the state word, and a side whose backtest clears but whose live record
+    has not confirmed it is said to be pending.
     Pure data in and out — see tests/test_hero_verdict.py.
     """
     h = int(horizon_days)
@@ -1062,7 +1066,8 @@ def build_hero_verdict(
     # ── Is the call licensed? ───────────────────────────────────────────
     side_key = "long" if dir_ > 0 else "short"
     side_rec = (class_record or {}).get(side_key) if dir_ else None
-    licensed = bool(dir_) and _is_licensed(side_rec)
+    gate = _licence(side_rec, live) if dir_ else "no"
+    licensed, pending = gate == "licensed", gate == "pending"
     cls_word = CLASS_WORDS.get((class_record or {}).get("asset_class"), "this asset class")
     call_word = "buy" if dir_ > 0 else "sell"
 
@@ -1189,7 +1194,7 @@ def build_hero_verdict(
     own = (call or {}).get(side_key) if dir_ else call
     t_cls = _f(side_rec if dir_ else class_record, "t")
     if dir_ and side_rec:
-        label = "licensed" if licensed else "not licensed"
+        label = "licensed" if licensed else "live record pending" if pending else "not licensed"
     elif class_record:
         label = "nothing to grade"
     else:
@@ -1270,9 +1275,19 @@ def build_hero_verdict(
         level, label, prose = "unlicensed", "NO GRADED CALL", "the record does not support acting on it"
         headline = (f"{state.title() or signal.title()}: {abs(pct):.1f}% {side} the level the macro "
                     f"cross-section implies ({fvo:+.2f}). No {call_word} call is issued.")
-        if side_rec and int(side_rec.get("n_claims", 0) or 0):
+        if pending:
+            lv = live or {}
+            have = _f(lv, "n_effective")
             limit = (record_sentence(side_rec, f"{call_word} claims in {cls_word}")
-                     + f" A call needs t ≥ {_LICENCE_T:.1f} and a hit rate above that base.")
+                     + f" The backtest clears the bar (t {_licence_t(side_rec):.2f} ≥ {_LICENCE_T:.1f}); "
+                     + "a call is printed once the live record confirms it"
+                     + (f" ({lv.get('status')}: {have:.1f} independent closing calls, "
+                        f"{int(lv.get('needed', 0))} needed)." if have is not None else
+                        " (no live record is kept here)."))
+        elif side_rec and int(side_rec.get("n_claims", 0) or 0):
+            limit = (record_sentence(side_rec, f"{call_word} claims in {cls_word}")
+                     + f" A call needs t ≥ {_LICENCE_T:.1f} (the smaller of the pooled and date-clustered t), "
+                       f"a hit rate above that base, and the live record's confirmation.")
         else:
             limit = f"There is no graded record of {call_word} claims in {cls_word}, so no call is issued."
 
@@ -1327,7 +1342,8 @@ def build_hero_verdict(
 
     shown = side_rec if dir_ else class_record
     trust = {"tier": "licensed" if licensed else "unlicensed" if shown else "norecord",
-             "chip": "LICENSED" if licensed else "NOT LICENSED" if shown else "NO RECORD",
+             "chip": ("LICENSED" if licensed else "LIVE PENDING" if pending else
+                      "NOT LICENSED" if shown else "NO RECORD"),
              "hit": _f(shown, "hit"), "base": _f(shown, "base"), "t": _f(shown, "t"),
              "excess_bps": _f(shown, "excess_bps"),
              "n": int((shown or {}).get("n_claims", 0) or 0), "asset_class": cls_word}

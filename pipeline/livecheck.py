@@ -52,7 +52,7 @@ def live_calls(kept: pd.DataFrame, prints: pd.DataFrame, horizon: int, lag: int)
     """One row per matured closing call: target, class, side, date, hit."""
     rows = []
     if kept is None or kept.empty or prints is None or prints.empty:
-        return pd.DataFrame(columns=["target", "class", "side", "date", "hit"])
+        return pd.DataFrame(columns=["target", "class", "side", "date", "matured", "hit"])
     closes = kept[(kept.get("issued_by") == "close") & kept["direction"].isin(list(SIDES))]
     for target, g in closes.groupby("target"):
         if target not in prints.columns:
@@ -67,11 +67,14 @@ def live_calls(kept: pd.DataFrame, prints: pd.DataFrame, horizon: int, lag: int)
             fwd = math.log(float(s.iloc[pos + lag + horizon]) / float(s.iloc[pos + lag]))
             side = SIDES[r["direction"]]
             rows.append({"target": target, "class": asset_class(target), "side": side, "date": d,
+                         "matured": ix[pos + lag + horizon],
                          "hit": (fwd > 0) if side == "long" else (fwd < 0)})
-    return pd.DataFrame(rows, columns=["target", "class", "side", "date", "hit"])
+    return pd.DataFrame(rows, columns=["target", "class", "side", "date", "matured", "hit"])
 
 
 def _judge(calls: pd.DataFrame, backtest: dict | None, horizon: int, discount: float) -> dict:
+    # A side's own measured dependence (``discount`` in a 3.10.0 record) when it is larger.
+    discount = max(discount, float((backtest or {}).get("discount") or 0.0))
     n = int(len(calls))
     per_target = calls.groupby("target").size() if n else pd.Series(dtype=int)
     n_ind = float(sum(c / horizon for c in per_target))
@@ -156,3 +159,31 @@ def notice(result: dict, target: str | None = None) -> dict | None:
                  f"changes on its own, so read the class's calls with that in mind and look at the System "
                  f"page's live record."),
     }
+
+
+#: Calendar days between a call's maturity and the Read that counts it: past
+#: the revision window, so a replay of that Read counts the same calls.
+SETTLED_DAYS = 10
+
+
+def confirmation(cls: str, side: str, asof=None, kept=None, prints=None, record=None) -> dict | None:
+    """The live judgement of one class and side, counting only calls that matured
+    at least ``SETTLED_DAYS`` before ``asof`` (default: now). ``kept`` and ``prints``
+    default to the data repository's closing Reads and panel; None without one."""
+    if kept is None or prints is None:
+        from data import store
+        kept = store.archived("reads") if kept is None else kept
+        prints = store.archived("panel") if prints is None else prints
+        if kept is None or prints is None:
+            return None
+    record = record if record is not None else load_record()
+    if not record or cls not in (record.get("classes") or {}):
+        return None
+    horizon, lag = int(record.get("horizon") or 10), int(record.get("lag") or 0)
+    calls = live_calls(kept, prints, horizon, lag)
+    when = pd.Timestamp(asof).tz_localize(None).normalize() if asof is not None \
+        else pd.Timestamp.now().normalize()
+    calls = calls[(calls["class"] == cls) & (calls["side"] == side)
+                  & (pd.to_datetime(calls["matured"]) <= when - pd.Timedelta(days=SETTLED_DAYS))]
+    j = _judge(calls, record["classes"][cls].get(side), horizon, float(record.get("breadth_discount") or 1.0))
+    return dict(j, needed=MIN_INDEPENDENT)

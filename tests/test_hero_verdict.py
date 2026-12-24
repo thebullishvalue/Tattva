@@ -4,7 +4,8 @@ from ui.components import build_hero_verdict
 MULA = dict(fvo=-1.4, pct_mispricing=-0.031, xs_consistency=0.82, mr_prob=0.9,
             w_valuation=0.5, w_full=0.2, mula_kappa=0.012, mula_half_life=58,
             expected_drift_pct=0.9, drift_sd_pct=3.1, valuation_state="CHEAP")
-GOOD = dict(n_claims=4000, hit=56.0, base=52.0, excess_bps=40.0, t=2.4)
+GOOD = dict(n_claims=4000, hit=56.0, base=52.0, excess_bps=40.0, t=3.1, t_dates=2.8)
+LIVE = dict(status="in line", n_effective=12.0, needed=10)
 BAD = dict(n_claims=4000, hit=47.0, base=52.0, excess_bps=-30.0, t=-1.1)
 RECORD = dict(asset_class="commodity", n_claims=8000, hit=51.0, base=50.0, t=0.6,
               long=GOOD, short=BAD)
@@ -30,7 +31,7 @@ def test_six_evidence_rows_in_order_and_no_score():
 
 
 def test_a_licensed_side_is_called():
-    v = _v()                                      # cheap, and the long side is licensed
+    v = _v(live=LIVE)                             # cheap, the long backtest clears, the live record confirms
     assert v["licensed"] and v["signal"] == "BUY" and v["signal_class"] == "buy"
     assert v["action"]["label"] == "GRADED CALL"
 
@@ -46,14 +47,34 @@ def test_an_unlicensed_side_is_a_state_not_a_call():
 
 def test_the_licence_needs_both_the_t_and_the_hit_rate():
     lucky = dict(RECORD, long=dict(GOOD, hit=51.0))                  # t fine, hit below base
-    assert _v(class_record=lucky)["signal"] == "CHEAP"
+    assert _v(class_record=lucky, live=LIVE)["signal"] == "CHEAP"
     thin = dict(RECORD, long=dict(GOOD, t=0.6))                      # hit fine, t too small
-    assert _v(class_record=thin)["signal"] == "CHEAP"
-    # One standard error is not evidence on ten sides tested at once (≈82% that
-    # some side clears it by chance): the bar is two, as for every measured reading.
-    one_se = dict(RECORD, long=dict(GOOD, t=1.5))
-    assert _v(class_record=one_se)["signal"] == "CHEAP"
-    assert _v(class_record=dict(RECORD, long=dict(GOOD, t=2.0)))["signal"] == "BUY"
+    assert _v(class_record=thin, live=LIVE)["signal"] == "CHEAP"
+    # Ten sides are tested at once: the bar is family-wise, 2.6, not 2.
+    two = dict(RECORD, long=dict(GOOD, t=2.4, t_dates=2.4))
+    assert _v(class_record=two, live=LIVE)["signal"] == "CHEAP"
+    assert _v(class_record=dict(RECORD, long=dict(GOOD, t=2.6, t_dates=2.6)), live=LIVE)["signal"] == "BUY"
+
+
+def test_the_gate_reads_the_smaller_t():
+    # Pooled t clears, but measured across dates the class's targets move together.
+    together = dict(RECORD, long=dict(GOOD, t=3.4, t_dates=1.9))
+    assert _v(class_record=together, live=LIVE)["signal"] == "CHEAP"
+    # A record written before the date-clustered t existed clears nothing.
+    old = dict(RECORD, long={k: v for k, v in GOOD.items() if k != "t_dates"})
+    assert _v(class_record=old, live=LIVE)["signal"] == "CHEAP"
+
+
+def test_a_backtest_that_clears_waits_on_the_live_record():
+    for live in (None, dict(status="too few", n_effective=3.5, needed=10),
+                 dict(status="below", n_effective=14.0, needed=10)):
+        v = _v(live=live)
+        assert not v["licensed"] and v["signal"] == "CHEAP"
+        assert v["trust"]["chip"] == "LIVE PENDING"
+        assert "the live record confirms it" in v["limit"]
+    assert "3.5 independent closing calls, 10 needed" in _v(live=dict(status="too few", n_effective=3.5,
+                                                                         needed=10))["limit"]
+    assert _v(live=dict(LIVE, status="above"))["signal"] == "BUY"
 
 
 def test_an_edge_is_graded_against_its_own_noise():

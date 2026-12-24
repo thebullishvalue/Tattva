@@ -42,9 +42,29 @@ from the close.
 **One target cannot license a call.** A single target has a few hundred
 independent claims at most, which cannot tell an edge from noise. Claims are
 pooled within the asset class (`studies/pooled_record.py` →
-`data/priors/call_record.json`), and a side is licensed when its pooled excess
-is at least two standard errors above zero **and** its hit rate beats the
-any-day base (`core/trust.py`).
+`data/priors/call_record.json`). A side's backtest **clears** when its excess
+is at least 2.6 standard errors above zero **and** its hit rate beats the
+any-day base (`core/trust.py`). Two things make that bar honest:
+
+- *It is family-wise.* Ten sides (five classes × long / short) are tested at
+  once, and only a positive excess licenses, so 2.6 (one-sided 0.5% per side)
+  keeps the chance that any side clears on noise near 5%. At 2 it was about 21%
+  each time the record was regenerated.
+- *Dependence is measured, not assumed.* The record states two t's per side:
+  `t` counts one independent claim per horizon per target and halves the count
+  because a class's targets move together; `t_dates` averages each date's
+  claims into one number first. The gate reads the smaller. On the Indian
+  indices and crypto the halving understated the dependence (the record's
+  `discount`: up to 3.3 on the Indian short side), by up to 1.4× in t for a
+  rule that claims the same way across a class.
+
+A side that clears is a **licence** only once the live record confirms it:
+the closing run's own Reads of that class and side, graded the backtest's way,
+must have ten independent calls and must not be below the backtest
+(`pipeline/livecheck.confirmation`, counting only calls matured ten days before
+the Read, so a replay counts the same). Until then the Read says the backtest
+clears and the live record is pending, and prints no BUY or SELL. The backtest
+proposes; the live record confirms.
 
 **Nothing looks ahead, and it is asserted.** Every published value is a
 function of data available at its own date. `tests/test_causality.py` and

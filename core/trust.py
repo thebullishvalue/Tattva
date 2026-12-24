@@ -19,20 +19,25 @@ from core.config import asset_class
 
 RECORD_PATH = Path(__file__).resolve().parent.parent / "data" / "priors" / "call_record.json"
 
-#: A side of a class is licensed when its pooled record is at least this many
+#: A side of a class clears the backtest when its record is at least this many
 #: standard errors above zero AND its hit rate beats the majority-direction
 #: base on the same sessions.
 #:
-#: Two, not one. A BUY / SELL is the system's strongest output, and the record
-#: is tested on ten sides at once (five classes × long / short): at t ≥ 1 the
-#: chance that some side clears the bar on pure noise is 1 − 0.84¹⁰ ≈ 82%, so
-#: a licence would have been issued by chance on most regenerations. At t ≥ 2
-#: it is ≈ 21% — still not nothing, which is why the bar is never lowered to
-#: let a side through. It is also the bar every measured reading in the Read
-#: has to clear (``convergence.intelligence.EVIDENCE_T``): one standard of
-#: evidence across the system, not a laxer one for the strongest claim.
-LICENCE_T = 2.0
+#: Ten sides are tested at once (five classes × long / short), and only a
+#: positive excess licenses, so the bar is one-sided and family-wise: the
+#: chance that ANY side clears on noise alone should be about 5%, which is a
+#: one-sided 0.5% per side, z ≈ 2.58. At t ≥ 2 that chance was about 21% on
+#: every regeneration of the record (audit, December 2026); at t ≥ 1 it was 82%.
+LICENCE_T = 2.6
 
+#: The record states two t's for each side: ``t`` (one independent claim per
+#: horizon per target, halved for the targets of a class moving together) and
+#: ``t_dates`` (that dependence measured: each date's claims averaged into one
+#: number). On the Indian indices and crypto the halving understated the
+#: dependence by up to 1.4× in t for a rule that claims the same way across the
+#: class (purpose audit, December 2026). The gate reads the smaller of the two;
+#: a record without ``t_dates`` (written before 3.10.0) clears nothing.
+LIVE_CONFIRMING = ("in line", "above")
 
 @lru_cache(maxsize=4)
 def _load(path: str) -> dict:
@@ -64,7 +69,43 @@ def _num(d: dict | None, key: str) -> float | None:
     return v if math.isfinite(v) else None
 
 
-def is_licensed(side_record: dict | None) -> bool:
-    """Does this pooled side record support issuing the call?"""
-    t, hit, base = _num(side_record, "t"), _num(side_record, "hit"), _num(side_record, "base")
+def licence_t(side_record: dict | None) -> float | None:
+    """The t the gate reads: the smaller of the pooled and the date-clustered t."""
+    t, td = _num(side_record, "t"), _num(side_record, "t_dates")
+    return None if t is None or td is None else min(t, td)
+
+
+def clears(side_record: dict | None) -> bool:
+    """Does this side's backtest clear the bar? (Not yet a licence: see :func:`licence`.)"""
+    t, hit, base = licence_t(side_record), _num(side_record, "hit"), _num(side_record, "base")
     return t is not None and hit is not None and base is not None and t >= LICENCE_T and hit > base
+
+
+def licence(side_record: dict | None, live: dict | None = None) -> str:
+    """``"licensed"``, ``"pending"`` or ``"no"``.
+
+    The backtest proposes and the live record confirms. A side whose backtest
+    clears is a licence only once its live record — the closing run's own
+    Reads of that class and side, graded the backtest's way
+    (``pipeline.livecheck.confirmation``) — has enough independent calls to be
+    judged and is not below the backtest. Until then it is ``"pending"``: the
+    Read says the backtest clears and no BUY or SELL is printed.
+    """
+    if not clears(side_record):
+        return "no"
+    return "licensed" if (live or {}).get("status") in LIVE_CONFIRMING else "pending"
+
+
+def is_licensed(side_record: dict | None, live: dict | None = None) -> bool:
+    """Does this side support issuing the call? (:func:`licence` is ``"licensed"``.)"""
+    return licence(side_record, live) == "licensed"
+
+
+def live_confirmation(target: str, side: str, asof=None) -> dict | None:
+    """The live record's judgement of ``target``'s class and ``side`` as of ``asof``;
+    None when no data repository is configured. Read only for a side that clears."""
+    try:
+        from pipeline.livecheck import confirmation
+        return confirmation(asset_class(target), side, asof)
+    except Exception:  # noqa: BLE001 - no live record means no confirmation, never a licence
+        return None

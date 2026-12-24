@@ -66,3 +66,36 @@ def test_the_summary_names_every_side():
     p = _prints()
     s = livecheck.summary(livecheck.live_vs_backtest(_reads(p, "bullish", 30), p, RECORD))
     assert "crypto long too few (30 calls)" in s and "crypto short too few (0 calls)" in s
+
+
+def test_confirmation_counts_only_settled_calls():
+    p = _prints()
+    kept = pd.concat([_reads(p, "bullish", 380), _reads(p, "bullish", 380, "Ethereum")])
+    rec = dict(RECORD, classes={"crypto": {"long": {"hit": 50.0}, "short": {"hit": 50.0}}})
+    full = livecheck.confirmation("crypto", "long", p.index[-1], kept=kept, prints=p, record=rec)
+    assert full["needed"] == 10 and full["status"] != "too few"
+    early = livecheck.confirmation("crypto", "long", p.index[40], kept=kept, prints=p, record=rec)
+    assert early["n_calls"] < full["n_calls"] and early["status"] == "too few"
+    # a matured call counts only SETTLED_DAYS after it matured
+    last = livecheck.live_calls(kept, p, 10, 1)["matured"].max()
+    at = livecheck.confirmation("crypto", "long", last, kept=kept, prints=p, record=rec)
+    assert at["n_calls"] < full["n_calls"]
+
+
+def test_a_sides_own_measured_dependence_is_used_when_larger():
+    p = _prints(drift=-0.004)
+    kept = pd.concat([_reads(p, "bullish", 380), _reads(p, "bullish", 380, "Ethereum")])
+    rec = dict(RECORD, classes={"crypto": {"long": {"hit": 55.0, "discount": 4.0}, "short": {"hit": 50.0}}})
+    j = livecheck.live_vs_backtest(kept, p, rec)["crypto"]["long"]
+    assert j["n_effective"] == (38 + 38) / 4
+
+
+def test_the_gate():
+    from core import trust
+    good = dict(t=3.0, t_dates=2.7, hit=55.0, base=52.0)
+    assert trust.licence(good, None) == "pending"
+    assert trust.licence(good, {"status": "in line"}) == "licensed"
+    assert trust.licence(good, {"status": "below"}) == "pending"
+    assert trust.licence(dict(good, t_dates=2.5), {"status": "in line"}) == "no"
+    assert trust.licence({k: v for k, v in good.items() if k != "t_dates"}, {"status": "above"}) == "no"
+    assert trust.licence_t(good) == 2.7 and trust.LICENCE_T == 2.6

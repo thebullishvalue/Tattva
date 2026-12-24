@@ -14,7 +14,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core.trust import class_record
+from core.semantics import claim_direction
+from core.trust import class_record, clears, live_confirmation
 
 
 def swayam_asof(sw: pd.DataFrame | None, asof) -> pd.Series | None:
@@ -60,15 +61,26 @@ def compute_verdict(*, signal: dict, target: str, horizon: int, prep=None,
     from analytics.analogs import MIN_EFFECTIVE_N
     from ui.components import build_hero_verdict
     asof = mula_asof(signal, prep) if prep is not None else None
+    cls_rec = class_record(target)
+    live = None
+    try:
+        d = claim_direction(float((signal or {}).get("fvo")))
+    except (TypeError, ValueError):
+        d = 0
+    if d:
+        side = "long" if d > 0 else "short"
+        if clears((cls_rec or {}).get(side)):     # read the live record only for a side that clears
+            live = live_confirmation(target, side, asof)
     return build_hero_verdict(
         mula=signal,
         swayam_breadth=breadth_at(swayam_daily, asof),
         call=(edges or {}).get("call"),
-        class_record=class_record(target),
+        class_record=cls_rec,
         precedent=precedent_summary,
         precedent_skill=precedent_skill,
         horizon_days=int(horizon),
         min_precedent_n=MIN_EFFECTIVE_N,
         read=(edges or {}).get("read"),
         mask_inferred=bool(prep is not None and prep.report.get("print_mask") == "inferred"),
+        live=live,
     )

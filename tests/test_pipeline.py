@@ -78,3 +78,22 @@ def test_total_return_is_built_forward_and_never_rewrites_the_past():
     assert np.array_equal(tr.iloc[:-1].to_numpy(), tr2.iloc[:-1].to_numpy())
     assert total_return_index(pd.DataFrame({"Close": close})) is None            # no dividend data
     assert total_return_index(pd.DataFrame({"Close": close, "Dividends": div * 0})) is None
+
+
+def test_the_record_measures_dependence_across_targets():
+    import sys, os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "studies"))
+    import numpy as np
+    import pandas as pd
+    from pooled_record import pool
+    ix = pd.bdate_range("2018-01-01", periods=1500)
+    rng = np.random.default_rng(3)
+    common = rng.normal(0, 1, len(ix))
+    def frame(noise):        # every target's outcome is mostly the same shock: no independence across them
+        ex = 0.9 * common + noise * rng.normal(0, 1, len(ix))
+        return pd.DataFrame({"direction": 1.0, "fwd": ex, "y": ex, "ex": ex, "base": 0.5, "sd": 1.0}, index=ix)
+    together = pool({f"T{i}": frame(0.1) for i in range(8)}, 10)
+    assert together["discount"] > 4 and abs(together["t_dates"]) < abs(together["t"])
+    apart = pool({f"T{i}": pd.DataFrame({"direction": 1.0, "fwd": (e := rng.normal(0, 1, len(ix))), "y": e,
+                                          "ex": e, "base": 0.5, "sd": 1.0}, index=ix) for i in range(8)}, 10)
+    assert apart["discount"] == 2.0                  # never below the declared discount

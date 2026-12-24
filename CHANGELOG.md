@@ -9,6 +9,31 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.10.0] — 2026-12-24 — *A gate that holds*
+### Changed
+- **The licence bar is family-wise: t ≥ 2.6, was 2.0** (`core/trust.py`). Ten class sides are tested at once
+  and only a positive excess licenses; at 2 some side cleared on noise about one regeneration in five, at 2.6
+  about one in twenty.
+- **The gate reads the smaller of two t's.** The record now states, per side, the pooled `t` (one claim per
+  horizon per target, halved for a class's targets moving together) and `t_dates`, which measures that
+  dependence (each date's claims averaged into one, non-overlapping dates), with the `discount` the data
+  implies. Measured on the shipped call it is 2.0–2.5 on most sides but 3.3 on the Indian short side; for a
+  rule that claims the same way across a class (a trend rule) it is about 4 on the Indian indices and
+  crypto, so the halving would have overstated t by about 1.4×. A record without `t_dates` clears nothing.
+- **A backtest proposes; the live record confirms.** A side that clears prints BUY or SELL only once the
+  closing run's own Reads of it have ten independent calls and are not below the backtest
+  (`pipeline/livecheck.confirmation`, counting calls matured ten days before the Read, so replay agrees).
+  Until then the Read says "LIVE PENDING" and what it waits on. The live-vs-backtest check also uses a
+  side's measured dependence where it is larger than the declared one.
+- **The call record regenerated** on the kept panel through 2026-12-23 with the new fields. No side is near
+  the bar: the gate's t runs from −1.09 (crypto short) to +0.47 (US short). Nothing a user sees changes today.
+### Added
+- **The purpose audit** (`docs/PURPOSE_AUDIT_2026_12.md`), the second pre-registration (two trend rules,
+  `studies/trend_study.py`, both failed development: t −1.77 and −0.89) and the scripts behind the audit's
+  dependence and risk-sizing measurements (`studies/audit_2026_12/`).
+
+---
+
 ## [3.9.3] — 2026-12-24 — *A history that stays small*
 ### Added
 - **A guard on every write to the data repository** (`data/store.py`). Each write of a month file adds the

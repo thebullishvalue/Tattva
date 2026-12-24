@@ -89,8 +89,32 @@ def _clean(x):
     return x
 
 
+def date_clustered(z: pd.Series, horizon: int) -> tuple[float, float]:
+    """``(t, se)`` of standardised claim outcomes ``z`` (indexed by date) with the
+    dependence across targets measured, not assumed: each date's claims are
+    averaged into one number, those daily means are taken every ``horizon``
+    dates (non-overlapping), and the standard error is the median over the
+    ``horizon`` offsets. NaN when there are too few dates."""
+    daily = z.groupby(level=0).mean().sort_index()
+    ses = []
+    for off in range(horizon):
+        x = daily.iloc[off::horizon].to_numpy()
+        if len(x) > 2:
+            ses.append(float(np.std(x, ddof=1) / np.sqrt(len(x))))
+    if not ses:
+        return float("nan"), float("nan")
+    se = float(np.median(ses))
+    return (float(daily.mean() / se) if se > 0 else float("nan")), se
+
+
 def pool(outcomes: dict[str, pd.DataFrame], horizon: int) -> dict:
-    """Pool per-target claim outcomes (``call_outcomes`` frames with an ``sd`` column)."""
+    """Pool per-target claim outcomes (``call_outcomes`` frames with an ``sd`` column).
+
+    ``t`` counts one independent claim per ``horizon`` per target, divided by
+    ``BREADTH_DISCOUNT``; ``t_dates`` measures the dependence across targets
+    instead (:func:`date_clustered`); ``discount`` is the divisor the data
+    implies, never below ``BREADTH_DISCOUNT``. The licence reads the smaller t.
+    """
     def side(sel) -> dict:
         parts = [o[sel(o)] for o in outcomes.values()]
         parts = [s for s in parts if len(s)]
@@ -101,11 +125,15 @@ def pool(outcomes: dict[str, pd.DataFrame], horizon: int) -> dict:
         ex = (allc["ex"] / allc["sd"]).to_numpy()
         n_eff = max(n_ind / BREADTH_DISCOUNT, 1.0)
         se = float(np.std(ex, ddof=1) / np.sqrt(n_eff))
+        t_dates, se_dates = date_clustered(pd.Series(ex, index=allc.index), horizon)
+        implied = BREADTH_DISCOUNT * (se_dates / se) ** 2 if se > 0 and np.isfinite(se_dates) else float("nan")
         return {"n_claims": int(len(allc)), "n_independent": int(n_ind), "n_effective": float(n_eff),
                 "hit": float((allc["y"] > 0).mean() * 100), "base": float(allc["base"].mean() * 100),
                 "mean_bps": float(allc["y"].mean() * 1e4), "excess_bps": float(allc["ex"].mean() * 1e4),
                 "excess_sd": float(np.mean(ex)), "se_sd": se,
-                "t": float(np.mean(ex) / se) if se > 0 else float("nan")}
+                "t": float(np.mean(ex) / se) if se > 0 else float("nan"),
+                "t_dates": t_dates, "se_dates": se_dates,
+                "discount": float(max(BREADTH_DISCOUNT, implied)) if np.isfinite(implied) else BREADTH_DISCOUNT}
     rec = side(lambda o: o["direction"] != 0)
     rec["long"] = side(lambda o: o["direction"] > 0)
     rec["short"] = side(lambda o: o["direction"] < 0)

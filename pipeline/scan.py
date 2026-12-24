@@ -16,7 +16,7 @@ import pandas as pd
 from convergence.intelligence import call_record
 from core.config import asset_class
 from core.semantics import claim_direction
-from core.trust import class_record, is_licensed
+from core.trust import class_record, clears, is_licensed, live_confirmation
 
 from .prep import PrepError, prepare
 from .run import run_mula
@@ -63,7 +63,9 @@ def scan_target(df: pd.DataFrame, target: str, today: pd.Timestamp | None = None
         xs_consistency=_n(sig.get("xs_consistency")),
         hit=_n((own or {}).get("hit")), base=_n((own or {}).get("base")),
         claims=int((own or {}).get("n_claims", 0) or 0),
-        licensed=bool(d) and is_licensed(side),
+        licensed=bool(d) and is_licensed(side, live_confirmation(target, "long" if d > 0 else "short",
+                                                                 prep.calendar[r] if r is not None else None)
+                                           if clears(side) else None),
         as_of=(prep.calendar[r].strftime("%Y-%m-%d") if r is not None else None),
         withheld_reason=(sig.get("withheld_reason") or None),
     )

@@ -9,6 +9,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.14.1] — 2026-12-25 — *Where you left it*
+### Changed
+- **A refresh keeps the chart window**, as it already kept the appearance. It used to come back at the
+  default.
+
+---
+
 ## [3.14.0] — 2026-12-25 — *The December look*
 ### Changed
 - **Turning an iPad leaves no blank.** A row of figures that did not fit left the page empty beside it. It now

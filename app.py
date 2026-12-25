@@ -71,7 +71,7 @@ if _pr in sys.path:
 sys.path.insert(0, _pr)
 
 # ── UI ───────────────────────────────────────────────────────────────────────
-from ui.theme import inject_css, kept_appearance, VERSION, PRODUCT_NAME, COMPANY, progress_bar
+from ui.theme import inject_css, keep_view, kept_appearance, VERSION, PRODUCT_NAME, COMPANY, progress_bar
 from ui.tabs.tab_convergence import render_convergence_tab
 from ui.components import (
     render_header,
@@ -562,6 +562,7 @@ def main():
     # CSS, charts and tables agree on one value for the whole run.
     st.session_state["theme"] = "light" if theme_choice() == "Paper" else "dark"
     inject_css(theme=st.session_state["theme"])
+    keep_view("tattva_window", "tf_selected", (*TIMEFRAME_TRADING_DAYS, "ALL"), "6M")
     # The terminal's masthead, once per process; library output joins the run trace.
     capture_library_output()
     route_logging(console, names=("data", "engines", "convergence", "pipeline"))

@@ -9,6 +9,17 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.10.1] — 2026-12-25 — *The corner, lined up*
+### Fixed
+- **The read card's corner lines up at tablet width.** With the rail open on a tablet, the corner (the record
+  chip, what to do, and why) wrapped under the signal to the left edge, right-aligned inside its own width:
+  the chip sat centred over left-set prose. It now keeps to the right edge, as on a desktop. Desktop and phone
+  are unchanged.
+- **Aarambh joins the family.** The README's family table lists twelve applications, Aarambh among them: fair
+  value for the NIFTY 50 PE, how unusual the gap is, and what that has been worth.
+
+---
+
 ## [3.10.0] — 2026-12-24 — *A gate that holds*
 ### Changed
 - **The licence bar is family-wise: t ≥ 2.6, was 2.0** (`core/trust.py`). Ten class sides are tested at once

@@ -121,19 +121,21 @@ def render_data_tab(ts_filtered, ts, active_target):
     # HTML tables render every row into the DOM, so the screen is capped; the
     # export below carries every row at full precision.
     _CAP = 300
+    csv_data = record.reset_index().to_csv(index=False).encode("utf-8")
+
+    def _download() -> None:
+        st.download_button(
+            "Download the record (CSV)", csv_data,
+            f"tattva_{active_target}_{datetime.now().strftime('%Y%m%d')}.csv", "text/csv",
+        )
+
     render_table_panel(
         view, "data-record", index_label="Date",
         units=f"{len(view):,} sessions × {len(view.columns)} series",
         max_rows=_CAP, max_height=560, window=True,
-        footer=(f"Showing the newest {_CAP:,} of {len(view):,} — the export has all of them."
-                if len(view) > _CAP else ""),
+        footer=((f"Showing the newest {_CAP:,} of {len(view):,}. " if len(view) > _CAP else "")
+                + f"The download is the full history: {len(record):,} sessions, Mūla, Swayam and Convergence "
+                  "joined on date at full precision."),
+        actions=_download,
         sign_color_cols={"Gap %", "Oscillator σ"},
     )
-
-    csv_data = record.reset_index().to_csv(index=False).encode("utf-8")
-    st.download_button(
-        "Download the record (CSV)", csv_data,
-        f"tattva_{active_target}_{datetime.now().strftime('%Y%m%d')}.csv", "text/csv",
-    )
-    render_note(f"Full history · {len(record):,} sessions · Mūla, Swayam and Convergence "
-                f"joined on date at full precision.")

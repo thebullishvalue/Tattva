@@ -71,7 +71,7 @@ if _pr in sys.path:
 sys.path.insert(0, _pr)
 
 # ── UI ───────────────────────────────────────────────────────────────────────
-from ui.theme import inject_css, VERSION, PRODUCT_NAME, COMPANY, progress_bar
+from ui.theme import inject_css, kept_appearance, VERSION, PRODUCT_NAME, COMPANY, progress_bar
 from ui.tabs.tab_convergence import render_convergence_tab
 from ui.components import (
     render_header,
@@ -365,7 +365,7 @@ APPEARANCES = ("Paper", "Slate")
 def theme_choice() -> str:
     """The appearance the user last chose, always one of ``APPEARANCES``."""
     choice = st.session_state.get(_THEME_CHOICE)
-    return choice if choice in APPEARANCES else APPEARANCES[0]
+    return choice if choice in APPEARANCES else kept_appearance(APPEARANCES)
 
 
 def _render_appearance_control() -> None:

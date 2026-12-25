@@ -12,7 +12,7 @@ asset class's default (`CLASS_CONFIG_DEFAULTS`) plus the few values in
 
 # Single source of truth for the app version — ui/theme.py imports these (do not
 # redefine elsewhere; past drift between config and theme is why this is centralized).
-VERSION = "3.13.0"
+VERSION = "3.14.0"
 #: The first version whose valuations equal today's. Raise it to VERSION with any
 #: change that moves a published valuation: a board never shows a change between
 #: two Reads valued differently (``pipeline.desk``).

@@ -297,6 +297,11 @@ def test_the_read_says_how_many_inputs_were_rebuilt():
     assert closing.read_note(df, "SPY", pd.Timestamp("2026-12-18")) == \
         "2 inputs' closes rebuilt from hourly bars (no daily bar posted)"
     assert closing.read_note(df, "BTC-USD", pd.Timestamp("2026-12-16")) == closing.CRYPTO_NOTE
+    # The scheduled 22:31 UTC run reads a crypto bar 22.5 hours old; a late run, a complete one.
+    assert closing.read_note(df, "BTC-USD", pd.Timestamp("2026-12-16"), pd.Timestamp("2026-12-16T22:31Z")) \
+        == "24x7: read 22.5 hours into the UTC day's bar"
+    assert closing.read_note(df, "BTC-USD", pd.Timestamp("2026-12-16"), pd.Timestamp("2026-12-17T02:50Z")) \
+        == closing.CRYPTO_NOTE
 
 
 def test_the_wait_ends_before_the_closed_session_moves_on():

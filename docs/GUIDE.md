@@ -60,11 +60,17 @@ any-day base (`core/trust.py`). Two things make that bar honest:
 
 A side that clears is a **licence** only once the live record confirms it:
 the closing run's own Reads of that class and side, graded the backtest's way,
-must have ten independent calls and must not be below the backtest
-(`pipeline/livecheck.confirmation`, counting only calls matured ten days before
-the Read, so a replay counts the same). Until then the Read says the backtest
-clears and the live record is pending, and prints no BUY or SELL. The backtest
-proposes; the live record confirms.
+must have ten independent calls, must show the edge itself (a live excess t of
+at least 1.0: each call's move in excess of holding its direction through the
+live window, over the target's move spread, pooled with the side's discount),
+and must not be below the backtest's hit rate (`pipeline/livecheck.confirmation`,
+counting only calls matured ten days before the Read, so a replay counts the
+same). Until then the Read says the backtest clears and the live record is
+pending, and prints no BUY or SELL. The backtest proposes; the live record
+confirms. "Not below" alone is no confirmation: with ten independent calls a
+side right 20% of the time live against a backtest's 55% is still in line. An
+edge the size the backtests show (about 0.15 of a move's spread a call) needs
+some 45 effective calls to expect a live t of 1, which is years of Reads.
 
 **Nothing looks ahead, and it is asserted.** Every published value is a
 function of data available at its own date. `tests/test_causality.py` and
@@ -230,11 +236,14 @@ runs each target through the same engines and the same verdict the Overview
 uses (`pipeline/verdict.py`), keeps the 28 Reads in one commit as the
 session's closing Reads (`issued_by = "close"`), and saves the panel's settled
 sessions. A closing Read is the session's record: it replaces the app's Read of
-that session, and no later app Read replaces it. A session the closing run has
+that session, and no later app Read replaces it. The first closing Read of a
+session stands: a later run (the backup, a re-run, a manual run) only fills
+targets and sessions no closing run has written, since a Read re-issued hours
+later reads prints the source has since revised. A session the closing run has
 not reached keeps the last Read the app showed (`issued_by = "app"`). Crypto
-never closes; its closing Read is taken about 22.5 hours into the UTC day's bar,
-and the row's `note` says so. A run takes about twelve minutes (about 22
-seconds a target); a re-run of the same night writes nothing new.
+never closes; on schedule its closing Read is taken 22.5 hours into the UTC
+day's bar, after a late start the bar is complete, and the row's `note` says
+which. A run takes about twelve minutes (about 22 seconds a target).
 
 GitHub starts scheduled jobs late at busy times (one to five hours in
 December 2026), and for some hours after a session Yahoo takes its ETF, crypto
@@ -275,10 +284,16 @@ BUY or SELL (`data/priors/call_record.json`) is a backtest. The closing run's
 Reads are the live record, kept as issued, and `pipeline/livecheck.py` grades
 them the backtest's way: a CHEAP Read is a long call and a RICH one a short
 call, the move is taken over the record's horizon entered a session after the
-Read, on the target's final prints, and each class and side counts one
+Read, on the target's final prints, and never at a close the Read was issued
+after (`pipeline.livecheck.entry_position`, on each venue's own close time). The
+23 Dec Reads were issued on 24 Dec at 18:12 IST, after the Nifty's 24 Dec
+close, so an Indian target's 23 Dec Read is entered at its next close instead;
+of the first 224 closing Reads, 110 were issued after the close a one-session
+lag would have entered them at. Each class and side counts one
 independent call per horizon per target, divided by the record's breadth
 discount. It then asks whether the live hit rate is clearly below the
-backtest's: two standard errors, once a side has ten independent calls. Graded
+backtest's: two standard errors, once a side has ten independent calls. That
+watch has little power for years, and does not confirm a licence (above). Graded
 this way, every target's own Mūla calls since 2016 come back within about a
 point of the record on all ten sides, so a gap is the live record's, not the
 grading's. The System page shows the table ("Live Calls Against The

@@ -15,7 +15,9 @@ Graded the backtest's way, not the ledger table's way:
   timed by whoever opened the page;
 * a CHEAP Read is a long call, a RICH Read a short one, a FAIR Read no call;
 * the move is the log return over the record's horizon entered ``lag``
-  sessions after the Read's session, on the target's own final prints;
+  sessions after the Read's session, on the target's own final prints, and
+  never at a close the Read was issued after (:func:`entry_position`): a Read
+  issued late is entered at the first close that followed it;
 * calls on adjacent sessions share most of their window, so each target counts
   one independent observation per ``horizon`` calls, and a class's count is
   then divided by the record's ``breadth_discount`` (eight Nifty indices are
@@ -27,8 +29,14 @@ The test is one-sided against the backtest hit rate ``p``:
 reported only once it has ``MIN_INDEPENDENT`` independent calls; until then it
 is ``too few``. ``above`` is reported for symmetry and changes nothing.
 
-It changes nothing either way: no engine reads this. It only says when the live
-record has fallen clearly short of the backtest, so a person can look.
+That test watches for a break and has little power for years: with the
+minimum ten independent calls and the halving, a side whose live hit rate is
+20% against a backtest's 55% is still ``in line``. So it is
+not what confirms a licence. :func:`confirmation` asks the live record for
+evidence IN FAVOUR, in the backtest's own units: each call's move in excess of
+holding its direction through the live window, over the target's move
+standard deviation, pooled with the side's discount, and a t of at least
+``CONFIRM_T``. The hit-rate test only warns; nothing else reads it.
 """
 
 from __future__ import annotations
@@ -39,37 +47,118 @@ import numpy as np
 import pandas as pd
 
 from convergence.intelligence import EVIDENCE_T
-from core.config import asset_class
+from core.config import CATALOGUE_TARGETS, asset_class
 from core.trust import load_record
 
 #: Independent calls a class side needs before its live record is judged.
 MIN_INDEPENDENT = 10
 
+#: The live excess t a side's record needs to confirm its backtest. One
+#: standard error in favour: the backtest has already cleared the family-wise
+#: bar, so the live record is asked to agree, not to clear it again. With an
+#: edge the size the backtests show (about 0.15 of a move's standard deviation
+#: per call) a side needs some 45 effective calls to expect it, years of Reads.
+CONFIRM_T = 1.0
+
+#: UTC hour a session is taken to close when no exchange calendar says (the
+#: currencies' Yahoo day): early, so a doubtful entry moves a session later.
+_DEFAULT_CLOSE_HOUR = 21
+
+
+def session_close(target: str, day) -> pd.Timestamp:
+    """When ``target``'s session on ``day`` closes, in UTC."""
+    from data.calendars import _CRYPTO, _get_calendar, resolve_exchange
+    day = pd.Timestamp(day).normalize()
+    mic = resolve_exchange(CATALOGUE_TARGETS.get(target))
+    if mic == _CRYPTO:
+        return day.tz_localize("UTC") + pd.Timedelta(days=1)
+    cal = _get_calendar(mic)
+    if cal is not None:
+        try:
+            if cal.is_session(day):
+                return pd.Timestamp(cal.session_close(day)).tz_convert("UTC")
+        except Exception:  # noqa: BLE001 - outside the calendar's range: the default below
+            pass
+    return day.tz_localize("UTC") + pd.Timedelta(hours=_DEFAULT_CLOSE_HOUR)
+
+
+def entry_position(target: str, index: pd.DatetimeIndex, pos: int, lag: int, issued_at) -> int:
+    """Where a Read of ``index[pos]`` is entered: ``lag`` sessions on, and never at a
+    close at or before ``issued_at`` (a position not yet in ``index`` when none has closed since)."""
+    entry = pos + lag
+    if issued_at is None or pd.isna(issued_at):
+        return entry
+    when = pd.Timestamp(issued_at)
+    when = when.tz_localize("UTC") if when.tzinfo is None else when.tz_convert("UTC")
+    while entry < len(index) and session_close(target, index[entry]) <= when:
+        entry += 1
+    return entry
+
 SIDES = {"bullish": "long", "bearish": "short"}
 
 
-def live_calls(kept: pd.DataFrame, prints: pd.DataFrame, horizon: int, lag: int) -> pd.DataFrame:
-    """One row per matured closing call: target, class, side, date, hit."""
-    rows = []
+_CALL_COLUMNS = ["target", "class", "side", "date", "entry", "matured", "hit", "ex"]
+
+
+def live_calls(kept: pd.DataFrame, prints: pd.DataFrame, horizon: int, lag: int,
+               through=None) -> pd.DataFrame:
+    """One row per matured closing call: target, class, side, date, entry, matured, hit, ex.
+
+    ``ex`` is the call's move in excess of holding its direction through the
+    live window (the mean move over every matured closing Read of the target,
+    calls or not), over the standard deviation of the target's ``horizon``
+    moves in its prints: the backtest's measure (``studies/pooled_record``).
+    ``through`` keeps only what had matured by then, and the prints up to it,
+    so the same calls give the same numbers at any later time.
+    """
     if kept is None or kept.empty or prints is None or prints.empty:
-        return pd.DataFrame(columns=["target", "class", "side", "date", "matured", "hit"])
-    closes = kept[(kept.get("issued_by") == "close") & kept["direction"].isin(list(SIDES))]
+        return pd.DataFrame(columns=_CALL_COLUMNS)
+    closes = kept[kept.get("issued_by") == "close"]
+    if through is not None:
+        prints = prints[prints.index <= pd.Timestamp(through)]
+    rows = []
     for target, g in closes.groupby("target"):
         if target not in prints.columns:
             continue
         s = prints[target].dropna()
+        s = s[s > 0]
         ix = s.index
+        if len(s) <= horizon + 1:
+            continue
+        lp = np.log(s.to_numpy(dtype=float))
+        sd = float(np.std(lp[horizon:] - lp[:-horizon], ddof=1))
+        mine = []
         for _, r in g.iterrows():
             d = pd.Timestamp(r["date"]).normalize()
             pos = int(ix.searchsorted(d, side="right")) - 1
-            if pos < 0 or ix[pos] != d or pos + lag + horizon >= len(s):
+            if pos < 0 or ix[pos] != d:
                 continue
-            fwd = math.log(float(s.iloc[pos + lag + horizon]) / float(s.iloc[pos + lag]))
-            side = SIDES[r["direction"]]
+            entry = entry_position(target, ix, pos, lag, r.get("issued_at"))
+            if entry + horizon >= len(s):
+                continue
+            mine.append((r.get("direction"), d, entry, float(lp[entry + horizon] - lp[entry])))
+        if not mine:
+            continue
+        mu = float(np.mean([m[3] for m in mine]))
+        for direction, d, entry, fwd in mine:
+            if direction not in SIDES:
+                continue
+            side = SIDES[direction]
+            sign = 1.0 if side == "long" else -1.0
             rows.append({"target": target, "class": asset_class(target), "side": side, "date": d,
-                         "matured": ix[pos + lag + horizon],
-                         "hit": (fwd > 0) if side == "long" else (fwd < 0)})
-    return pd.DataFrame(rows, columns=["target", "class", "side", "date", "matured", "hit"])
+                         "entry": ix[entry], "matured": ix[entry + horizon],
+                         "hit": (fwd > 0) if side == "long" else (fwd < 0),
+                         "ex": sign * (fwd - mu) / sd if sd > 0 else float("nan")})
+    return pd.DataFrame(rows, columns=_CALL_COLUMNS)
+
+
+def _live_t(calls: pd.DataFrame, n_eff: float) -> float:
+    """The mean live excess over its standard error, counting ``n_eff`` independent calls."""
+    ex = pd.to_numeric(calls.get("ex", pd.Series(dtype=float)), errors="coerce").dropna().to_numpy()
+    if len(ex) < 2 or n_eff <= 0:
+        return float("nan")
+    se = float(np.std(ex, ddof=1) / math.sqrt(max(n_eff, 1.0)))
+    return float(np.mean(ex) / se) if se > 0 else float("nan")
 
 
 def _judge(calls: pd.DataFrame, backtest: dict | None, horizon: int, discount: float) -> dict:
@@ -82,8 +171,9 @@ def _judge(calls: pd.DataFrame, backtest: dict | None, horizon: int, discount: f
     p = (backtest or {}).get("hit")
     p = float(p) / 100.0 if p is not None and np.isfinite(p) else float("nan")
     live = float(calls["hit"].mean()) if n else float("nan")
-    out = {"n_calls": n, "n_effective": n_eff, "live_hit": live * 100.0, "backtest_hit": p * 100.0,
-           "z": float("nan"), "status": "too few"}
+    out = {"n_calls": n, "n_independent": n_ind, "n_effective": n_eff, "live_hit": live * 100.0,
+           "backtest_hit": p * 100.0, "z": float("nan"), "status": "too few",
+           "t_live": _live_t(calls, n_eff)}
     if not np.isfinite(p) or not 0.0 < p < 1.0:
         out["status"] = "no backtest"
         return out
@@ -180,10 +270,13 @@ def confirmation(cls: str, side: str, asof=None, kept=None, prints=None, record=
     if not record or cls not in (record.get("classes") or {}):
         return None
     horizon, lag = int(record.get("horizon") or 10), int(record.get("lag") or 0)
-    calls = live_calls(kept, prints, horizon, lag)
     when = pd.Timestamp(asof).tz_localize(None).normalize() if asof is not None \
         else pd.Timestamp.now().normalize()
-    calls = calls[(calls["class"] == cls) & (calls["side"] == side)
-                  & (pd.to_datetime(calls["matured"]) <= when - pd.Timedelta(days=SETTLED_DAYS))]
+    calls = live_calls(kept, prints, horizon, lag, through=when - pd.Timedelta(days=SETTLED_DAYS))
+    if len(calls):
+        calls = calls[(calls["class"] == cls) & (calls["side"] == side)]
     j = _judge(calls, record["classes"][cls].get(side), horizon, float(record.get("breadth_discount") or 1.0))
-    return dict(j, needed=MIN_INDEPENDENT)
+    t = j.get("t_live")
+    confirms = (j["n_independent"] >= MIN_INDEPENDENT and j["status"] != "below"
+                and t is not None and np.isfinite(t) and t >= CONFIRM_T)
+    return dict(j, needed=MIN_INDEPENDENT, needed_t=CONFIRM_T, confirms=bool(confirms))

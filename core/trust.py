@@ -37,7 +37,13 @@ LICENCE_T = 2.6
 #: dependence by up to 1.4× in t for a rule that claims the same way across the
 #: class (purpose audit, December 2026). The gate reads the smaller of the two;
 #: a record without ``t_dates`` (written before 3.10.0) clears nothing.
-LIVE_CONFIRMING = ("in line", "above")
+#
+#: A side that clears is licensed only when ``pipeline.livecheck.confirmation``
+#: says ``confirms``: enough independent closing calls, a live excess t of at
+#: least ``livecheck.CONFIRM_T`` in the backtest's units, and not below the
+#: backtest's hit rate. "Not below" alone confirmed almost anything: at the
+#: minimum count a 20% live hit rate against a 55% backtest is "in line"
+#: (full audit, December 2026).
 
 @lru_cache(maxsize=4)
 def _load(path: str) -> dict:
@@ -87,13 +93,13 @@ def licence(side_record: dict | None, live: dict | None = None) -> str:
     The backtest proposes and the live record confirms. A side whose backtest
     clears is a licence only once its live record — the closing run's own
     Reads of that class and side, graded the backtest's way
-    (``pipeline.livecheck.confirmation``) — has enough independent calls to be
-    judged and is not below the backtest. Until then it is ``"pending"``: the
+    (``pipeline.livecheck.confirmation``) — has enough independent calls and
+    shows the edge itself (``confirms``). Until then it is ``"pending"``: the
     Read says the backtest clears and no BUY or SELL is printed.
     """
     if not clears(side_record):
         return "no"
-    return "licensed" if (live or {}).get("status") in LIVE_CONFIRMING else "pending"
+    return "licensed" if (live or {}).get("confirms") is True else "pending"
 
 
 def is_licensed(side_record: dict | None, live: dict | None = None) -> bool:

@@ -101,7 +101,10 @@ raises the bar for the next (now t ≥ 2.75 for any new candidate).
    - A side that newly clears is printed as a call only once its live record
      (`pipeline/livecheck.py`) has ten independent calls and is not below the
      backtest; until then the Read says the backtest clears and the live record
-     is pending. The backtest proposes; the live record confirms.
+     is pending. The backtest proposes; the live record confirms. (Built in
+     3.10.0; the full audit found "not below" confirms almost anything at that
+     count, and 3.11.0 asks for a live excess t of at least 1:
+     `docs/FULL_AUDIT_2026_12.md`.)
    - Only then regenerate the record on a schedule.
 2. **Simplify what restates.** Fold Swayam and Convergence into one short
    "recent move" context on the Overview (what they measure: the last week's

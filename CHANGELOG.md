@@ -9,6 +9,60 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.11.0] — 2026-12-25 — *The record, as it could have been traded*
+
+A full audit of the system on the real archive (`docs/FULL_AUDIT_2026_12.md`).
+The engines are causal on real data, with the full panel and the panel cut 20
+sessions short agreeing exactly on five targets. The grader re-implemented
+independently agrees to zero, and the nightly run does what it says. Three findings
+were in the live record, which will in time decide whether a call is printed,
+and each would have let it count calls more favourably than they could have been
+traded. No call is printed today, and no live call has matured, so the fixes land
+before the live record counts its first call.
+
+### Fixed
+- **The first closing Read of a session stands** (`pipeline/ledger.record_closing`).
+  A later run (the 05:31 UTC backup, a manual run) replaced the night's Read when it
+  came to a different one, from prints revised since. The 23 Dec Reads issued at
+  02:50 UTC were replaced that way at 12:42 UTC. A later run now only fills targets
+  and sessions no closing run has written.
+- **A live call is never entered at a close before its Read** (`pipeline/livecheck.entry_position`).
+  The live record entered every call one session after the Read whatever time the
+  Read was issued; 110 of the first 224 closing Reads were issued after that close.
+  A call is now entered at the first close, on the venue's own calendar, after both
+  the lag and the Read's `issued_at`. Kept Reads are not edited.
+- **The live confirmation asks for evidence in favour** (`livecheck.confirmation`,
+  `core/trust.licence`). "Ten independent calls and not below the backtest's hit
+  rate" confirmed almost anything: at that count a side right 20% of the time live,
+  against a 55% backtest, is "in line". A side whose backtest clears is now licensed
+  only with ten independent calls, a **live excess t ≥ 1.0** (`CONFIRM_T`), and a hit
+  rate not below the backtest's. The live excess t is each call's move beyond holding
+  its direction through the live window, in the backtest's units with the side's
+  discount, so a trending window does not confirm a side. The hit-rate test stays as
+  the watch that raises the notice.
+- The pending-licence text showed the discounted count against a threshold on the
+  undiscounted one. It now shows independent calls of the ten needed and live t of
+  the 1.0 needed. The System page's live table gains a Live t column.
+- Crypto's closing-Read note said "about 22.5 hours into the UTC day's bar" on every
+  Read; it now says how far into the bar the Read was taken, or that the bar was complete.
+
+### Security
+- The closing workflow cached all of `~/.cache/tattva`, including the private data
+  repository's local mirror and the fetch cache's panels, in this public repository's
+  Actions cache, which a pull request's workflow can restore. It now caches
+  Numba's kernels only. **Delete the old `tattva-cache-*` caches** under Actions → Caches.
+- `TATTVA_STORE_TOKEN` is given to the closing step alone, not to the dependency
+  install and the actions.
+
+### Docs
+- `docs/FULL_AUDIT_2026_12.md`: every finding with its measurement. That includes
+  two recommendations not built: a second glitch test that catches a bad print the
+  price moves across (USD/NOK 20 Mar 2020; 18 prints in the archive, about fifteen of
+  them real glitches), and flagging futures roll sessions (Cotton −27% on 24 Jun
+  2022) out of the grader's forward returns.
+
+---
+
 ## [3.10.1] — 2026-12-25 — *The corner, lined up*
 ### Fixed
 - **The read card's corner lines up at tablet width.** With the rail open on a tablet, the corner (the record

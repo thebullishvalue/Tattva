@@ -69,7 +69,17 @@ from pipeline.verdict import breadth_at, compute_verdict, mula_asof
 from engines.mula.valuation import (MIN_PRINTS, PANEL_MIN_COVERAGE, PANEL_MIN_PRINTS,
                                     SESSION_SPARSE_FRACTION)
 
-CRYPTO_NOTE = "24x7: read about 22.5 hours into the UTC day's bar"
+CRYPTO_NOTE = "24x7: the UTC day's bar, complete when read"
+
+
+def crypto_note(asof, issued_at=None) -> str:
+    """When a crypto Read was taken in its UTC day's bar: hours in, or complete."""
+    if issued_at is None:
+        return CRYPTO_NOTE
+    when = pd.Timestamp(issued_at)
+    when = when.tz_localize("UTC") if when.tzinfo is None else when.tz_convert("UTC")
+    hours = (when - pd.Timestamp(asof).normalize().tz_localize("UTC")) / pd.Timedelta(hours=1)
+    return CRYPTO_NOTE if hours >= 24 else f"24x7: read {hours:.1f} hours into the UTC day's bar"
 
 #: How long after a UTC day begins every market has closed it: US futures
 #: settle by 22:00 UTC (21:00 in US summer time), Asia and India hours earlier,
@@ -333,13 +343,13 @@ def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None
         verdict=verdict, target=target, ticker=prep.report.get("ticker") or ticker, asof=asof,
         price=(res.signal or {}).get("actual"), panel=(df.attrs or {}).get("panel_fingerprint"),
         swayam_breadth=breadth_at(res.swayam_daily, asof), precedent=res.precedent_summary,
-        issued_at=issued_at, issued_by="close", note=read_note(df, ticker, asof))
+        issued_at=issued_at, issued_by="close", note=read_note(df, ticker, asof, issued_at))
 
 
-def read_note(df: pd.DataFrame, ticker: str | None, asof) -> str | None:
+def read_note(df: pd.DataFrame, ticker: str | None, asof, issued_at=None) -> str | None:
     """The row's ``note``: crypto's read time, and how many inputs of the session were
     rebuilt from hourly bars (``data.hourly``) because the source posted no daily bar."""
-    parts = [CRYPTO_NOTE] if resolve_exchange(ticker) == "CRYPTO" else []
+    parts = [crypto_note(asof, issued_at)] if resolve_exchange(ticker) == "CRYPTO" else []
     day = f"{pd.Timestamp(asof):%Y-%m-%d}"
     n = sum(day in days for days in ((df.attrs or {}).get("hourly") or {}).values())
     if n:

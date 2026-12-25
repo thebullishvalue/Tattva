@@ -364,6 +364,21 @@ def test_a_rerun_of_the_same_night_writes_nothing(gh):
     assert ledger.record_closing([close], "stale-snapshot") == []
 
 
+def test_the_first_closing_read_of_a_session_stands(gh):
+    close = _row(issued="2026-12-16T02:50:00Z")
+    close["issued_by"] = "close"
+    assert ledger.record_closing([close], "live") == ["2026-12"]
+    # The backup run, hours later, reads revised prints and comes to a different Read.
+    later = dict(close, price=97.0, issued_at=pd.Timestamp("2026-12-16T12:42:00Z"))
+    other = dict(_row(issued="2026-12-16T12:42:00Z"), target="Silver", issued_by="close")
+    assert ledger.record_closing([later, other], "live") == ["2026-12"]
+    _restart(gh)
+    kept = ledger.history("Gold")
+    assert len(kept) == 1 and kept["price"].iloc[0] == close["price"]
+    assert kept["issued_at"].iloc[0] == pd.Timestamp("2026-12-16T02:50:00Z")
+    assert len(ledger.history("Silver")) == 1      # a target no run had written is filled
+
+
 def test_a_row_from_before_the_closing_run_counts_as_the_apps():
     old = _row()
     del old["issued_by"], old["note"]

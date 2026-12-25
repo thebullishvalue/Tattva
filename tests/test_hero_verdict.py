@@ -5,7 +5,8 @@ MULA = dict(fvo=-1.4, pct_mispricing=-0.031, xs_consistency=0.82, mr_prob=0.9,
             w_valuation=0.5, w_full=0.2, mula_kappa=0.012, mula_half_life=58,
             expected_drift_pct=0.9, drift_sd_pct=3.1, valuation_state="CHEAP")
 GOOD = dict(n_claims=4000, hit=56.0, base=52.0, excess_bps=40.0, t=3.1, t_dates=2.8)
-LIVE = dict(status="in line", n_effective=12.0, needed=10)
+LIVE = dict(status="in line", n_independent=24.0, n_effective=12.0, needed=10, t_live=1.4,
+            needed_t=1.0, confirms=True)
 BAD = dict(n_claims=4000, hit=47.0, base=52.0, excess_bps=-30.0, t=-1.1)
 RECORD = dict(asset_class="commodity", n_claims=8000, hit=51.0, base=50.0, t=0.6,
               long=GOOD, short=BAD)
@@ -66,15 +67,18 @@ def test_the_gate_reads_the_smaller_t():
 
 
 def test_a_backtest_that_clears_waits_on_the_live_record():
-    for live in (None, dict(status="too few", n_effective=3.5, needed=10),
-                 dict(status="below", n_effective=14.0, needed=10)):
+    few = dict(status="too few", n_independent=7.0, n_effective=3.5, needed=10, t_live=0.4, needed_t=1.0,
+               confirms=False)
+    for live in (None, few, dict(LIVE, status="below", confirms=False),
+                 dict(LIVE, status="in line", t_live=0.3, confirms=False)):
         v = _v(live=live)
         assert not v["licensed"] and v["signal"] == "CHEAP"
         assert v["trust"]["chip"] == "LIVE PENDING"
         assert "the live record confirms it" in v["limit"]
-    assert "3.5 independent closing calls, 10 needed" in _v(live=dict(status="too few", n_effective=3.5,
-                                                                         needed=10))["limit"]
-    assert _v(live=dict(LIVE, status="above"))["signal"] == "BUY"
+    assert "7.0 independent closing calls of 10 needed; live t +0.40 of +1.0 needed" in _v(live=few)["limit"]
+    assert "below the backtest" in _v(live=dict(LIVE, status="below", confirms=False))["limit"]
+    # "in line" is not confirmation: the live record must show the edge itself.
+    assert _v(live=dict(LIVE, confirms=True))["signal"] == "BUY"
 
 
 def test_an_edge_is_graded_against_its_own_noise():

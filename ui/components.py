@@ -1277,12 +1277,15 @@ def build_hero_verdict(
                     f"cross-section implies ({fvo:+.2f}). No {call_word} call is issued.")
         if pending:
             lv = live or {}
-            have = _f(lv, "n_effective")
+            have, t_live = _f(lv, "n_independent"), _f(lv, "t_live")
             limit = (record_sentence(side_rec, f"{call_word} claims in {cls_word}")
                      + f" The backtest clears the bar (t {_licence_t(side_rec):.2f} ≥ {_LICENCE_T:.1f}); "
                      + "a call is printed once the live record confirms it"
-                     + (f" ({lv.get('status')}: {have:.1f} independent closing calls, "
-                        f"{int(lv.get('needed', 0))} needed)." if have is not None else
+                     + (f" ({have:.1f} independent closing calls of {int(lv.get('needed', 0))} needed; "
+                        + (f"live t {t_live:+.2f} of {float(lv.get('needed_t', 0)):+.1f} needed"
+                           if t_live is not None else "no live t yet")
+                        + (", and its hit rate is below the backtest's" if lv.get("status") == "below" else "")
+                        + ")." if have is not None else
                         " (no live record is kept here)."))
         elif side_rec and int(side_rec.get("n_claims", 0) or 0):
             limit = (record_sentence(side_rec, f"{call_word} claims in {cls_word}")

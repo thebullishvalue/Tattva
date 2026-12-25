@@ -10,9 +10,10 @@
 # A close the source never posts is then rebuilt from its hourly bars
 # (data/hourly.py) and kept apart in the store.
 # A run at any hour reads only closed sessions. The 05:31 UTC run, Tuesday to
-# Saturday, is the backup for a night GitHub skipped: after a good night it
-# writes nothing new. Run it by hand from the Actions tab (Run workflow) at
-# any time: a re-run of the same night writes nothing new.
+# Saturday, is the backup for a night GitHub skipped: the first closing Read
+# of a session stands, so after a good night it writes nothing new. Run it by
+# hand from the Actions tab (Run workflow) at any time: it only fills what no
+# run has written.
 #
 # Needs one repository secret, TATTVA_STORE_TOKEN: the fine-grained token the
 # app uses (tattva-data only, Contents: Read and write). When the token expires,
@@ -44,8 +45,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      TATTVA_STORE_REPO: thebullishvalue/tattva-data
-      TATTVA_STORE_TOKEN: ${{ secrets.TATTVA_STORE_TOKEN }}
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
@@ -58,16 +57,22 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
-      # Numba's compiled kernels and the archive's local mirror: a warm cache
-      # saves the compile and the archive's download, nothing more. Every run
-      # still reads the repository's file list, so a stale cache is harmless.
+      # Numba's compiled kernels only: a warm cache saves the compile. This
+      # repository is public and a pull request's workflow can restore its
+      # default branch's caches, so nothing from the private data repository
+      # (the archive's mirror, the fetch cache's panels) is ever put in one.
       - uses: actions/cache@v4
         with:
-          path: ~/.cache/tattva
-          key: tattva-cache-${{ github.run_id }}
-          restore-keys: tattva-cache-
+          path: ~/.cache/tattva/numba
+          key: tattva-numba-${{ github.run_id }}
+          restore-keys: tattva-numba-
 
+      # The token is given to this step alone, not to the install above (a
+      # package's build could read the job's environment) or to the actions.
       - name: Keep every target's closing Read
+        env:
+          TATTVA_STORE_REPO: thebullishvalue/tattva-data
+          TATTVA_STORE_TOKEN: ${{ secrets.TATTVA_STORE_TOKEN }}
         run: python -m pipeline.closing
 
       # GitHub disables a public repository's scheduled workflows after 60 days

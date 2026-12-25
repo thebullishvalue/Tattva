@@ -149,9 +149,13 @@ def record(row: dict, source: str | None) -> bool:
 def record_closing(rows: list[dict], source: str | None) -> list[str]:
     """Keep the closing run's Reads in one save. Returns the months uploaded.
 
-    A closing Read replaces the app's Read of the same session and an earlier
-    closing Read of it, and is skipped when the same closing Read is already
-    kept (a re-run of the same night).
+    A closing Read replaces the app's Read of the same session. The FIRST
+    closing Read of a session stands: a later run (the backup run, a re-run, a
+    manual run) only fills the targets and sessions no closing run has written.
+    A Read is the record of what was issued when it was issued; re-issuing it
+    hours later, from prints the source has since revised, would rewrite the
+    live record with hindsight and move its timing past the close it is graded
+    from (``pipeline.livecheck``).
     """
     if store.store() is None:
         return []
@@ -162,9 +166,8 @@ def record_closing(rows: list[dict], source: str | None) -> list[str]:
     new = []
     for r in rows:
         prior = held[(held["target"] == r["target"]) & (held["date"] == pd.Timestamp(r["date"]))]
-        if len(prior) and _same(store._tidy_reads(pd.DataFrame([r])).iloc[0].to_dict(),
-                                prior.iloc[-1].to_dict()):
-            continue
+        if len(prior) and (prior["issued_by"] == "close").any():
+            continue                    # the session's closing Read is already kept: it stands
         new.append(r)
     return store.save("reads", pd.DataFrame(new), background=False) if new else []
 

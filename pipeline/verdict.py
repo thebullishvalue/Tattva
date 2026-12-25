@@ -43,18 +43,24 @@ def mula_asof(signal: dict, prep) -> pd.Timestamp | None:
         return None
 
 
-def breadth_at(swayam_daily: pd.DataFrame | None, asof) -> dict | None:
-    """Swayam's oversold / overbought shares on the valuation's session."""
+def breadth_at(swayam_daily: pd.DataFrame | None, asof, native_last=None) -> dict | None:
+    """Swayam's oversold / overbought shares on the valuation's session.
+
+    ``asof`` in the result is the session the breadth was READ on. Where the
+    target's own bars end before the valuation's session (``native_last``), the
+    row is that reading carried forward and keeps the earlier date.
+    """
     last = swayam_asof(swayam_daily, asof)
     if last is None:
         return None
     return {"oversold_pct": float(last.get("Oversold_Pct", 0.0)),
             "overbought_pct": float(last.get("Overbought_Pct", 0.0)),
-            "asof": last.name}
+            "asof": (min(pd.Timestamp(last.name), pd.Timestamp(native_last))
+                     if native_last is not None and pd.notna(native_last) else last.name)}
 
 
 def compute_verdict(*, signal: dict, target: str, horizon: int, prep=None,
-                    swayam_daily: pd.DataFrame | None = None, edges: dict | None = None,
+                    swayam_daily: pd.DataFrame | None = None, swayam_native_last=None, edges: dict | None = None,
                     precedent_summary: dict | None = None,
                     precedent_skill: dict | None = None) -> dict:
     """The verdict for a run. Pure assembly; see ``ui.components.build_hero_verdict``."""
@@ -73,7 +79,7 @@ def compute_verdict(*, signal: dict, target: str, horizon: int, prep=None,
             live = live_confirmation(target, side, asof)
     return build_hero_verdict(
         mula=signal,
-        swayam_breadth=breadth_at(swayam_daily, asof),
+        swayam_breadth=breadth_at(swayam_daily, asof, swayam_native_last),
         call=(edges or {}).get("call"),
         class_record=cls_rec,
         precedent=precedent_summary,

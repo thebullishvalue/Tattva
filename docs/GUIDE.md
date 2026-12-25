@@ -68,9 +68,10 @@ counting only calls matured ten days before the Read, so a replay counts the
 same). Until then the Read says the backtest clears and the live record is
 pending, and prints no BUY or SELL. The backtest proposes; the live record
 confirms. "Not below" alone is no confirmation: with ten independent calls a
-side right 20% of the time live against a backtest's 55% is still in line. An
-edge the size the backtests show (about 0.15 of a move's spread a call) needs
-some 45 effective calls to expect a live t of 1, which is years of Reads.
+side right 20% of the time live against a backtest's 55% is still in line. The
+backtests show no edge today. One just large enough to clear the bar (about 0.15
+of a move's spread a call, for a class with some 300 effective calls) would need
+some 45 effective live calls to expect a live t of 1, which is years of Reads.
 
 **Nothing looks ahead, and it is asserted.** Every published value is a
 function of data available at its own date. `tests/test_causality.py` and
@@ -208,9 +209,11 @@ How a run uses it:
 - **Source errors are set aside.** Yahoo serves the odd bad print (USD/ZAR at
   -18% on 15 Nov 2024, back the next session). A print that moves more than ten
   times the series' usual daily move (and at least 1%), is undone to within a
-  tenth the next session, and does so alone (not with three or more other
-  series, as markets did in March 2020) is treated as no print, the previous one
-  carried. About seven a year since 2015, nearly all thin currency pairs. The
+  tenth the next session, and does so alone is treated as no print, the previous
+  one carried. Alone means fewer than four series do the same that session, and
+  fewer than a fifth of the panel moved beyond five times its usual day: in a
+  market-wide session, as in March 2020, a real move can come straight back.
+  About seven a year since 2015, nearly all thin currency pairs. The
   store keeps the source's value; the screen runs on every panel built from it,
   the closing run's and a replay's included. A large move on the newest print
   cannot be confirmed yet: it is used, and a notice names it.

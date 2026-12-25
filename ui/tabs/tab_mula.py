@@ -539,13 +539,14 @@ def _render_window_agreement(ts_filtered, x_axis, signal, windows):
     os_, ob_ = signal.get("oversold_breadth", 0) or 0, signal.get("overbought_breadth", 0) or 0
     n_w = len(windows)
     if abs(cv) >= strong:
-        title, tone = ("BROADLY CHEAP" if cv < 0 else "BROADLY RICH"), "neutral"
-        body = (f"Window agreement {cv:+.0f} — beyond this instrument's own p90. The gap is unusually "
-                f"{'low' if cv < 0 else 'high'} against its 1m, 1q and 1y history alike.")
+        title, tone = ("PERSISTENTLY CHEAP" if cv < 0 else "PERSISTENTLY RICH"), "neutral"
+        body = (f"Window agreement {cv:+.0f} — beyond this instrument's own p90. Across recent sessions the "
+                f"gap has read unusually {'low' if cv < 0 else 'high'} against its own history; the "
+                f"measure accumulates, so it can outlast today's windows.")
     elif abs(cv) >= moderate:
         title, tone = ("LEANS CHEAP" if cv < 0 else "LEANS RICH"), "neutral"
-        body = (f"Window agreement {cv:+.0f} — past p75. Most windows read the gap as "
-                f"{'cheap' if cv < 0 else 'rich'} for this instrument, not all.")
+        body = (f"Window agreement {cv:+.0f} — past p75. Across recent sessions the gap "
+                f"has leaned {'cheap' if cv < 0 else 'rich'} for this instrument.")
     else:
         title, tone = "NOT UNUSUAL", "neutral"
         body = f"Window agreement {cv:+.0f} — the gap is within its ordinary range on these windows."

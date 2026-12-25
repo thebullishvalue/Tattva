@@ -4,6 +4,9 @@ Tattva — render the committed call record as the README's table.
     python studies/render_record.py            # print the block
     python studies/render_record.py --write    # replace it in README.md
 
+``studies/pooled_record.py`` does the second itself when it writes the committed
+record, and ``tests/test_pipeline.py`` fails when the two differ.
+
 The block sits between ``<!-- record:start -->`` and ``<!-- record:end -->``.
 """
 
@@ -22,7 +25,7 @@ NAMES = {"commodity": "Commodities", "fx": "Currencies", "crypto": "Crypto",
 def _side(r: dict) -> str:
     if not r or not r.get("n_claims"):
         return "—"
-    return f"{r['hit']:.1f}% vs {r['base']:.1f}% · t {r['t']:+.2f}"
+    return f"{r['hit']:.1f}% vs {r['base']:.1f}% · t {min(r['t'], r['t_dates']):+.2f}"
 
 
 def render(rec: dict) -> str:
@@ -33,7 +36,8 @@ def render(rec: dict) -> str:
            f"{len(rec['targets'])} targets, {rec['horizon']} sessions, entered {rec['lag']} session "
            f"after the claim. *Hit vs base* is the share of claims that made money against the share "
            f"the same direction made on any day; *t* is the mean return in excess of always holding "
-           f"that direction, over its standard error.", "",
+           f"that direction, over its standard error: the smaller of the pooled and the "
+           f"date-clustered one, which is the one the licence reads.", "",
            "| Asset class | Claims | All claims | Buy claims | Sell claims |",
            "|---|---|---|---|---|"]
     for name, r in rows:
@@ -49,6 +53,10 @@ def main() -> None:
     if "--write" not in sys.argv:
         print(block)
         return
+    write(block)
+
+
+def write(block: str) -> None:
     path = os.path.join(ROOT, "README.md")
     with open(path, encoding="utf-8") as f:
         text = f.read()

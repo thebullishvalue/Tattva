@@ -401,8 +401,14 @@ class OnlineFactorModel:
         C = m.correlation()
         t_eff = m.t_eff
         if m.C_ref is not None and gap < 63:
-            denom = max(np.linalg.norm(m.C_ref), EPS)
-            drift = float(np.linalg.norm(C - m.C_ref) / denom)
+            # Measured over the admitted instruments alone. One not yet admitted
+            # still holds a 1 on the diagonal, so counting it made the matrix
+            # look steadier and moved WHEN the basis was rebuilt: an instrument
+            # that listed in 2021 changed the valuations of 2017 (audit, Dec 2026).
+            on = np.flatnonzero(self.ever_active)
+            ref = m.C_ref[np.ix_(on, on)]
+            denom = max(np.linalg.norm(ref), EPS)
+            drift = float(np.linalg.norm(C[np.ix_(on, on)] - ref) / denom)
             if drift < 1.0 / math.sqrt(max(t_eff, 1.0)):
                 return
         Vk, lk, delta, k = _clip_spectrum(C, t_eff, self.ever_active, m.k)

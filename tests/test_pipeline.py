@@ -97,3 +97,23 @@ def test_the_record_measures_dependence_across_targets():
     apart = pool({f"T{i}": pd.DataFrame({"direction": 1.0, "fwd": (e := rng.normal(0, 1, len(ix))), "y": e,
                                           "ex": e, "base": 0.5, "sd": 1.0}, index=ix) for i in range(8)}, 10)
     assert apart["discount"] == 2.0                  # never below the declared discount
+
+
+def test_the_readme_shows_the_record_the_verdict_reads():
+    from core.trust import LICENCE_T, load_record
+    from studies.render_record import ROOT, render
+    with open(f"{ROOT}/README.md", encoding="utf-8") as f:
+        text = f.read()
+    assert render(load_record()) in text                  # else: python studies/render_record.py --write
+    assert f"t ≥ {LICENCE_T:g} and hit above base" in text
+
+
+def test_a_refresh_clears_everything_a_page_shows_from_the_old_prices():
+    import ast
+    from studies.render_record import ROOT
+    with open(f"{ROOT}/app.py", encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    keys = next(n.value for n in tree.body if isinstance(n, ast.Assign)
+                and getattr(n.targets[0], "id", "") == "_SESSION_RESULT_KEYS")
+    named = {n.value for n in ast.walk(keys) if isinstance(n, ast.Constant)}
+    assert {"engine_cache", "results_cache", "universe_scan"} <= named

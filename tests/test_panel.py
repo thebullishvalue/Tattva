@@ -120,3 +120,19 @@ def test_factor_levels_keep_their_meaning_when_the_memory_switches():
     after = np.corrcoef(scores[600:640, 0], f[600:640, 0])[0, 1]
     assert abs(before) > 0.8
     assert np.sign(after) == np.sign(before) and abs(after) > 0.8
+
+
+def test_an_instrument_not_yet_admitted_cannot_move_the_factors():
+    # It holds a 1 on the correlation matrix's diagonal; counted in the test of
+    # whether the matrix has moved, it changed when the basis was rebuilt.
+    from engines.mula.factors import OnlineFactorModel
+    rng = np.random.default_rng(3)
+    f = rng.normal(size=(500, 2)) * np.linspace(0.5, 1.5, 500)[:, None]
+    z = f @ rng.normal(size=(2, 20)) + rng.normal(size=(500, 20))
+    alone, crowd = OnlineFactorModel(20), OnlineFactorModel(80)
+    on = np.r_[np.ones(20, bool), np.zeros(60, bool)]
+    for row in z:
+        a = alone.update(row, np.ones(20, bool))
+        b = crowd.update(np.r_[row, np.zeros(60)], on)
+        assert a["k"] == b["k"]
+        assert np.allclose(a["levels"], b["levels"], rtol=1e-9, atol=1e-9)

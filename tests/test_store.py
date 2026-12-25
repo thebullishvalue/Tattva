@@ -379,6 +379,16 @@ def test_the_first_closing_read_of_a_session_stands(gh):
     assert len(ledger.history("Silver")) == 1      # a target no run had written is filled
 
 
+def test_merging_two_overlapping_runs_keeps_the_first_closing_read():
+    # Neither run saw the other's Reads, so the merge itself must keep the first.
+    first = dict(_row(price=99.0, issued="2026-12-16T02:50:00Z"), issued_by="close")
+    second = dict(_row(price=97.0, issued="2026-12-16T12:42:00Z"), issued_by="close")
+    app = _row(price=98.0, issued="2026-12-16T13:00:00Z")
+    for a, b in ((first, second), (second, first)):
+        out = store.KINDS["reads"].combine(pd.DataFrame([a, app]), pd.DataFrame([b]))
+        assert len(out) == 1 and out["price"].iloc[0] == 99.0
+
+
 def test_a_row_from_before_the_closing_run_counts_as_the_apps():
     old = _row()
     del old["issued_by"], old["note"]
@@ -546,6 +556,20 @@ def test_a_move_that_stays_or_a_market_that_moves_together_is_kept():
     out = fetcher.screen_glitches(_live(moved))
     assert "glitches" not in out.attrs
     assert out["B"].iloc[200] == moved["B"].iloc[200]
+
+
+def test_a_real_move_on_a_market_wide_session_is_kept():
+    # 16 Mar 2020: US utilities fell 11% and recovered it the next day, on a
+    # session when over half the panel moved beyond five times its usual day.
+    names = tuple(f"S{i}" for i in range(20))
+    p = _walk(cols=names)
+    p.iloc[200:, 1:13] *= 0.9                               # twelve of twenty fall and stay down
+    p.iloc[200, 0] *= 0.89                                  # one falls and comes straight back
+    out = fetcher.screen_glitches(_live(p))
+    assert "glitches" not in out.attrs and out["S0"].iloc[200] == p["S0"].iloc[200]
+    q = _walk(cols=names)
+    q.iloc[200, 0] *= 0.89                                  # the same print on an ordinary day
+    assert fetcher.screen_glitches(_live(q)).attrs["glitches"]["set_aside"] == [("S0", str(q.index[200].date()))]
 
 
 def test_the_newest_print_is_only_named():

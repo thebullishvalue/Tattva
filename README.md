@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.11.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.12.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -89,32 +89,32 @@ there once a session, after every market has closed.
 ## The Record
 
 <!-- record:start -->
-Generated 2026-11-11 by `studies/pooled_record.py` from a panel through 2026-11-11 (fingerprint `439877db9eb4`). 27 targets, 10 sessions, entered 1 session after the claim. *Hit vs base* is the share of claims that made money against the share the same direction made on any day; *t* is the mean return in excess of always holding that direction, over its standard error.
+Generated 2026-12-25 by `studies/pooled_record.py` from a panel through 2026-12-24 (fingerprint `91f5c4bb0b14`). 27 targets, 10 sessions, entered 1 session after the claim. *Hit vs base* is the share of claims that made money against the share the same direction made on any day; *t* is the mean return in excess of always holding that direction, over its standard error: the smaller of the pooled and the date-clustered one, which is the one the licence reads.
 
 | Asset class | Claims | All claims | Buy claims | Sell claims |
 |---|---|---|---|---|
-| **All targets** | 45,522 | 47.0% vs 48.2% · t -0.13 | 53.8% vs 55.0% · t -0.02 | 42.6% vs 43.8% · t -0.16 |
-| Commodities | 12,631 | 49.7% vs 49.3% · t +0.46 | 53.9% vs 53.1% · t -0.02 | 46.6% vs 46.5% · t +0.60 |
-| Currencies | 3,429 | 51.4% vs 49.1% · t +0.70 | 55.8% vs 52.8% · t +0.64 | 48.9% vs 47.0% · t +0.38 |
-| Crypto | 8,827 | 47.7% vs 49.5% · t -0.91 | 46.8% vs 49.4% · t -0.88 | 48.5% vs 49.6% · t -0.48 |
-| Indian equities | 14,919 | 44.3% vs 47.5% · t -0.47 | 55.4% vs 58.6% · t +0.22 | 38.0% vs 41.2% · t -0.81 |
-| US equities | 5,716 | 44.5% vs 44.9% · t +0.16 | 63.5% vs 63.6% · t +0.07 | 35.7% vs 36.3% · t +0.16 |
+| **All targets** | 44,158 | 47.7% vs 49.5% · t -1.13 | 53.0% vs 55.1% · t -0.89 | 42.9% vs 44.5% · t -0.70 |
+| Commodities | 12,648 | 49.6% vs 49.5% · t -0.43 | 53.3% vs 52.8% · t -0.48 | 46.5% vs 46.7% · t -0.12 |
+| Currencies | 3,510 | 48.8% vs 49.5% · t -0.41 | 50.7% vs 52.8% · t -0.19 | 47.4% vs 47.0% · t -0.50 |
+| Crypto | 8,997 | 47.8% vs 49.9% · t -2.21 | 46.7% vs 49.3% · t -1.10 | 49.2% vs 50.7% · t -1.04 |
+| Indian equities | 13,609 | 44.4% vs 49.1% · t -1.28 | 53.5% vs 58.9% · t -0.83 | 37.2% vs 41.3% · t -1.02 |
+| US equities | 5,394 | 50.3% vs 49.6% · t +0.75 | 64.2% vs 63.3% · t +0.52 | 37.1% vs 36.6% · t +0.51 |
 
 <!-- record:end -->
 
-No side of any class reaches the licence (t ≥ 1.0 and hit above base), so every
+No side of any class reaches the licence (t ≥ 2.6 and hit above base), so every
 claim currently reads as a state with its record.
 
 Three things the record explains:
 
-1. **The gap leans rich.** It reads rich on about 39% of days and cheap on 26%:
+1. **The gap leans rich.** It reads rich on about 33% of days and cheap on 30%:
    a slow-memory level regression lags a trending target, so "rich" partly
    means "has gone up", and a contrarian call shorts the drift.
 2. **A good rank correlation is not a good call.** The lean's rank IC is shown
    on the System page as a diagnostic. It grades every row; the call is a sign
    at a threshold on claim rows.
 3. **Swayam's breadth has no measured edge either** — its ten-session IC is
-   inside one standard error of zero on every target measured.
+   within two standard errors of zero on every target measured (the largest is 1.9).
 
 ### The candidate study
 

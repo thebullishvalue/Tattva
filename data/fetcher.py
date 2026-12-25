@@ -1040,8 +1040,13 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
 # and recover (March 2020, crude below zero) they do it together. So a print is
 # set aside as a source error when it moves more than GLITCH_SIGMAS of the
 # series' usual daily move (and at least 1% for a price), the next print
-# reverses at least nine tenths of it, and fewer than GLITCH_CROWD series do
-# the same that session. Measured over the archive from 2015: about seven a
+# reverses at least nine tenths of it, fewer than GLITCH_CROWD series do
+# the same that session, and the session is not market-wide: fewer than
+# GLITCH_MARKET_SHARE of the panel's series moved beyond GLITCH_MARKET_SIGMAS.
+# In March 2020 a few real prints reversed almost exactly the next day (US
+# utilities -11% on the 16th, the 30-year yield's record low on the 9th) and
+# were set aside until 3.12.0. The share is 35-62% on those sessions and at
+# most 9% on every session with a source error, so 20% separates them. Measured over the archive from 2015: about seven a
 # year, nearly all thin currency pairs. A set-aside print is treated as no
 # print (the previous one is carried); the store keeps the source's value, and
 # the screen is applied to every panel built from it, so a replay sees the
@@ -1051,6 +1056,9 @@ GLITCH_SIGMAS = 10.0
 GLITCH_RETURN = 0.1
 GLITCH_MIN_MOVE = 0.01
 GLITCH_CROWD = 4
+GLITCH_MARKET_SIGMAS = 5.0
+GLITCH_MARKET_SHARE = 0.20
+GLITCH_MARKET_MIN = 10           # series, so a small panel cannot call itself a market
 GLITCH_SCALE_WINDOW = 250
 GLITCH_RECENT = 20               # sessions a notice looks back over
 
@@ -1058,6 +1066,8 @@ GLITCH_RECENT = 20               # sessions a notice looks back over
 def _spikes(prints: pd.DataFrame) -> tuple[list[tuple[str, pd.Timestamp]], list[tuple[str, pd.Timestamp]]]:
     """``(confirmed, unconfirmed)``: source errors to set aside, and newest prints to name."""
     found, newest = [], []
+    judged = pd.Series(0, index=prints.index)      # series with a usual move, per session
+    moved = judged.copy()                          # of those, how many moved far beyond it
     for c in prints.columns:
         s = prints[c].dropna()
         if len(s) < 62:
@@ -1068,6 +1078,9 @@ def _spikes(prints: pd.DataFrame) -> tuple[list[tuple[str, pd.Timestamp]], list[
         d = np.diff(x)
         scale = (pd.Series(np.abs(d)).rolling(GLITCH_SCALE_WINDOW, min_periods=60).median()
                  .shift(1).to_numpy() * 1.4826)
+        ok = np.isfinite(scale) & (scale > 0)
+        judged.loc[s.index[1:][ok]] += 1
+        moved.loc[s.index[1:][ok & (np.abs(d) > GLITCH_MARKET_SIGMAS * scale)]] += 1
         a, b, sc = d[:-1], d[1:], scale[:-1]
         with np.errstate(invalid="ignore", divide="ignore"):
             big = np.isfinite(sc) & (sc > 0) & (np.abs(a) > GLITCH_SIGMAS * sc)
@@ -1082,7 +1095,8 @@ def _spikes(prints: pd.DataFrame) -> tuple[list[tuple[str, pd.Timestamp]], list[
             newest.append((str(c), pd.Timestamp(s.index[-1])))
     if found:
         per_day = pd.Series([t for _, t in found]).value_counts()
-        found = [(c, t) for c, t in found if per_day[t] < GLITCH_CROWD]
+        lurch = (moved >= GLITCH_MARKET_MIN) & (moved >= GLITCH_MARKET_SHARE * judged)
+        found = [(c, t) for c, t in found if per_day[t] < GLITCH_CROWD and not lurch[t]]
     if newest and len(newest) >= GLITCH_CROWD:
         newest = []                  # the whole market moved
     return found, newest

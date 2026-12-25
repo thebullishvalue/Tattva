@@ -146,7 +146,7 @@ def _render_lean_scatter(cdf: pd.DataFrame) -> None:
     x = cdf["mula_lean"].to_numpy(dtype=float)
     y = cdf["swayam_lean"].to_numpy(dtype=float)
     same = np.sign(x) == np.sign(y)
-    for mask, name, colour in ((same, "Same way", "emerald"), (~same, "Opposite", "rose")):
+    for mask, name, colour in ((same, "Same way", "cyan"), (~same, "Opposite", "slate")):
         fig.add_trace(go.Scatter(
             x=x[mask], y=y[mask], mode="markers", name=name,
             marker=dict(size=5, color=chart_rgba(colour, 0.55), line=dict(width=0)),
@@ -235,7 +235,8 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
                         _icfg.ui_swayam_avg_threshold, q=0.75)
 
     summary = (f"Mūla reads the instrument {valuation_state(m_fvo).lower()} ({m_fvo:+.2f}) and Swayam's "
-               f"views average {s_avg:+.2f}; the consensus leans {cons_lbl.lower()}."
+               f"views average {s_avg:+.2f}; the consensus "
+               f"{'is neutral' if cons_lbl.upper() == 'NEUTRAL' else 'leans ' + cons_lbl.lower()}."
                + (f" On the last {len(recent)} sessions both leaned, they leaned the same way {agree:.0%} "
                   f"of the time." if np.isfinite(agree) else "")
                if cons_v is not None else "The engines share too little history for a consensus yet.")

@@ -98,8 +98,8 @@ def render_data_tab(ts_filtered, ts, active_target):
         "The Record",
         f"Every published series for {active_target}, one row per session, in the units the "
         f"pages show them in. Readings keep their native sign — positive = stretched up (gap, "
-        f"oscillator, Swayam signal, consensus) — except Swayam net breadth, which "
-        f"is oversold minus overbought and so reads positive when the views lean bullish.",
+        f"oscillator, window agreement, Swayam signal, consensus) — except Swayam net breadth and "
+        f"the two leans, which read positive when the engine leans bullish (stretched down).",
         icon="database", accent="cyan",
     )
     _pn = provisional_note(st.session_state.get("fvo_ts"))

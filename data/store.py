@@ -304,15 +304,21 @@ def _tidy_reads(frame: pd.DataFrame) -> pd.DataFrame:
               "precedent_base", "horizon"):
         out[c] = pd.to_numeric(out[c], errors="coerce").astype("float64")
     out["licensed"] = out["licensed"].fillna(False).astype(bool)
-    # One Read per (session, target): the closing run's over the app's, then the latest.
+    # One Read per (session, target): the closing run's over the app's. Among
+    # closing Reads the FIRST issued stands (``pipeline.ledger.record_closing``),
+    # enforced here too, where two runs that overlap are merged; among the app's
+    # the latest does.
     rank = out["issued_by"].map(ISSUERS)
-    out = (out.assign(_rank=rank).sort_values(["date", "target", "_rank", "issued_at"])
-           .drop_duplicates(subset=["date", "target"], keep="last").drop(columns="_rank"))
+    out = out.assign(_rank=rank).sort_values(["date", "target", "_rank", "issued_at"])
+    close = out[out["_rank"] == ISSUERS["close"]].drop_duplicates(subset=["date", "target"], keep="first")
+    app = out[out["_rank"] != ISSUERS["close"]].drop_duplicates(subset=["date", "target"], keep="last")
+    out = (pd.concat([app, close]).drop_duplicates(subset=["date", "target"], keep="last")
+           .sort_values(["date", "target"]).drop(columns="_rank"))
     return out.reset_index(drop=True)
 
 
 def _combine_reads(stored: pd.DataFrame, ours: pd.DataFrame) -> pd.DataFrame:
-    """One Read per (session, target): the closing run's if there is one, else the latest."""
+    """One Read per (session, target): the closing run's first if there is one, else the latest."""
     if stored is None or stored.empty:
         return _tidy_reads(ours)
     return _tidy_reads(pd.concat([_tidy_reads(stored), _tidy_reads(ours)], ignore_index=True))

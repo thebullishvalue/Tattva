@@ -134,6 +134,9 @@ _RESULTS_CACHE_MAX = 6
 #: Refresh clear.
 _SESSION_RESULT_KEYS = _BUNDLE_KEYS + (
     "engine_cache", "results_cache", "_analog_skill_cache",
+    # The scan is keyed on the panel fingerprint, which leaves out the newest
+    # row: a Refresh that moved only that row left the old scan on the page.
+    "universe_scan",
 )
 
 def _clear_results() -> None:
@@ -330,6 +333,7 @@ def _compute_hero_verdict(signal: dict, target: str, horizon: int, prep=None) ->
     return compute_verdict(
         signal=signal, target=target, horizon=horizon, prep=prep,
         swayam_daily=st.session_state.get("swayam_daily"),
+        swayam_native_last=st.session_state.get("swayam_native_last"),
         edges=st.session_state.get("edges"),
         precedent_summary=st.session_state.get("precedent_summary"),
         precedent_skill=st.session_state.get("precedent_skill"),
@@ -864,7 +868,11 @@ def main():
         _pct_txt = ordinal_percentile(_val.get("percentile")).replace(" percentile", " pct")
         _pct_txt = f"{_pct_txt} · " if _pct_txt else ""
         _trust = verdict["trust"]
+        # The called side of this target's record, as the class record beside it.
         _own = (_edges.get("call") or {})
+        if _dir:
+            _own = _own.get("long" if _dir > 0 else "short") or {}
+        _side_word = {1: "buy ", -1: "sell "}.get(_dir, "")
         _has_rec = _trust.get("hit") is not None and _trust.get("base") is not None
         _has_own = bool(_own.get("n_claims")) and np.isfinite(_own.get("hit", np.nan))
         render_kpi_strip([
@@ -885,7 +893,7 @@ def main():
              "color_class": "accent"},
             {"label": "This Target",
              "value": f"{_own['hit']:.1f}%" if _has_own else "—",
-             "subtext": (f"vs {_own['base']:.1f}% any day · {_own['n_claims']:,} claims"
+             "subtext": (f"vs {_own['base']:.1f}% any day · {_own['n_claims']:,} {_side_word}claims"
                          if _has_own else "no graded claims yet"),
              "color_class": "info"},
             {"label": "Swayam Net Breadth",

@@ -1006,10 +1006,19 @@ def _tone(value: float) -> str:
     return "supports" if value >= 0.75 else "against" if value < 0.35 else "neutral"
 
 
+def _shown_t(side: dict | None) -> float | None:
+    """The t a record is shown with: the one the gate reads, the smaller of the pooled
+    and the date-clustered (``core.trust.licence_t``). A single target's own record has
+    only the one."""
+    lt = _licence_t(side)
+    return lt if lt is not None else _f(side, "t")
+
+
 def record_sentence(side: dict | None, what: str) -> str:
     """One sentence for a pooled or per-target call record."""
     n = int((side or {}).get("n_claims", 0) or 0)
-    hit, base, ex, t = (_f(side, k) for k in ("hit", "base", "excess_bps", "t"))
+    hit, base, ex = (_f(side, k) for k in ("hit", "base", "excess_bps"))
+    t = _shown_t(side)
     if not n or hit is None or base is None:
         return f"No graded {what} yet."
     return (f"{what[0].upper() + what[1:]} hit {hit:.1f}% against {base:.1f}% for the same "
@@ -1192,14 +1201,14 @@ def build_hero_verdict(
 
     # ── 5. What has this call been worth? ───────────────────────────────
     own = (call or {}).get(side_key) if dir_ else call
-    t_cls = _f(side_rec if dir_ else class_record, "t")
+    t_cls = _shown_t(side_rec if dir_ else class_record)
     if dir_ and side_rec:
         label = "licensed" if licensed else "live record pending" if pending else "not licensed"
     elif class_record:
         label = "nothing to grade"
     else:
         label = "no record"
-    _add("edge", _gate(t_cls, -1.0, 2.0) if t_cls is not None else 0.25, label,
+    _add("edge", _gate(t_cls, -_LICENCE_T, _LICENCE_T) if t_cls is not None else 0.25, label,
          record_sentence(side_rec if dir_ else class_record,
                          f"{call_word + ' ' if dir_ else ''}claims in {cls_word}")
          + " " + record_sentence(own, "on this target they"))
@@ -1347,7 +1356,7 @@ def build_hero_verdict(
     trust = {"tier": "licensed" if licensed else "unlicensed" if shown else "norecord",
              "chip": ("LICENSED" if licensed else "LIVE PENDING" if pending else
                       "NOT LICENSED" if shown else "NO RECORD"),
-             "hit": _f(shown, "hit"), "base": _f(shown, "base"), "t": _f(shown, "t"),
+             "hit": _f(shown, "hit"), "base": _f(shown, "base"), "t": _shown_t(shown),
              "excess_bps": _f(shown, "excess_bps"),
              "n": int((shown or {}).get("n_claims", 0) or 0), "asset_class": cls_word}
 

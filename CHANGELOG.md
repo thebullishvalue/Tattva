@@ -9,6 +9,37 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.12.0] — 2026-12-25 — *What the first audit passed*
+
+A second full audit (`docs/SECOND_AUDIT_2026_12.md`). Two defects were in the
+numbers themselves. **Past and current readings change**: the valuation word on 16%
+of past sessions, and on 7 of the 28 Reads of 24 Dec. No side clears the bar before
+or after, so no call is printed.
+
+### Fixed
+- **A look-ahead in Mūla's factor model** (`engines/mula/factors.py`). Instruments not
+  yet admitted counted in the test that decides when the factor basis is rebuilt, so
+  a series that began printing in 2021 changed valuations from 2017 on.
+- **The glitch screen no longer deletes real prices** (`data/fetcher.py`). Eight prints
+  of March 2020 were set aside as source errors; seven look real, one (India 8-13Y
+  G-Sec) is probably an error that is now kept. A print is now kept when a fifth of
+  the panel moved beyond five times its usual day (`GLITCH_MARKET_SHARE`).
+- **Refresh clears the Universe scan**, which stayed on the page when only the newest
+  prices had changed.
+- **Overview**: the t shown is the one the gate reads and its bar is scaled to 2.6;
+  "This Target" is the called side, as "Class Record" is; Swayam's breadth keeps the
+  date it was read on.
+- **The first closing Read stands in a merge too** (`data/store.py`).
+- Wrong statements on the Mūla, Swayam, Convergence and Data pages.
+
+### Changed
+- `data/priors/call_record.json` regenerated through 24 Dec 2026. The study now
+  writes the README's table as well, and a test holds the two equal.
+
+### Docs
+- `docs/SECOND_AUDIT_2026_12.md`; corrections to `docs/FULL_AUDIT_2026_12.md` and the
+  GUIDE; README's stale record table and licence bar.
+
 ## [3.11.0] — 2026-12-25 — *The record, as it could have been traded*
 
 A full audit of the system on the real archive (`docs/FULL_AUDIT_2026_12.md`).

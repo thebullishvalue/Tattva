@@ -187,6 +187,10 @@ def main() -> None:
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(_clean(json.loads(json.dumps(rec, default=_json))), f, indent=1)
     print(f"\nwrote {a.out}")
+    if os.path.abspath(a.out) == os.path.abspath(str(RECORD_PATH)):
+        from studies import render_record
+        with open(a.out, encoding="utf-8") as f:
+            render_record.write(render_record.render(json.load(f)))
     for c, r in {"ALL": rec["all"], **rec["classes"]}.items():
         print(f"{c:12s} claims {r['n_claims']:6d} hit {r['hit']:5.1f}% base {r['base']:5.1f}% excess {r['excess_bps']:+5.0f}bps t {r['t']:+.2f}"
               f" | long hit {r['long'].get('hit', float('nan')):5.1f}% base {r['long'].get('base', float('nan')):5.1f}% t {r['long'].get('t', float('nan')):+.2f}"

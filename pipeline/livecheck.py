@@ -55,9 +55,11 @@ MIN_INDEPENDENT = 10
 
 #: The live excess t a side's record needs to confirm its backtest. One
 #: standard error in favour: the backtest has already cleared the family-wise
-#: bar, so the live record is asked to agree, not to clear it again. With an
-#: edge the size the backtests show (about 0.15 of a move's standard deviation
-#: per call) a side needs some 45 effective calls to expect it, years of Reads.
+#: bar, so the live record is asked to agree, not to clear it again. The
+#: backtests show no edge today; one just large enough to clear the bar would be
+#: about 0.15 of a move's standard deviation per call on a class with 300
+#: effective calls, and needs some 45 effective live calls to expect a live t
+#: of 1: years of Reads.
 CONFIRM_T = 1.0
 
 #: UTC hour a session is taken to close when no exchange calendar says (the

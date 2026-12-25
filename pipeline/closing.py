@@ -333,7 +333,8 @@ def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None
     res = run_prepared(prep, df, ohlcv=ohlcv)
     horizon = config_for(target).forecast_horizon
     verdict = compute_verdict(signal=res.signal, target=target, horizon=horizon, prep=prep,
-                              swayam_daily=res.swayam_daily, edges=res.edges,
+                              swayam_daily=res.swayam_daily, swayam_native_last=res.swayam_native_last,
+                              edges=res.edges,
                               precedent_summary=res.precedent_summary,
                               precedent_skill=res.precedent_skill)
     asof = mula_asof(res.signal, prep)

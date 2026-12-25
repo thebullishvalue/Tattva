@@ -1,5 +1,9 @@
 # Full system audit — December 2026
 
+> **Corrected by the second audit (`docs/SECOND_AUDIT_2026_12.md`, 3.12.0).** "Everything was on
+> the list" overstated this one: the pages were read in code and never rendered, and its
+> causality test cut only 20 sessions, which could not see the look-ahead found since.
+
 Everything was on the list: the nightly operation, the data layer, the
 causality of every engine output, the grader and the gate, the ledger and the
 live record, the displayed claims and the docs. Each item was checked against
@@ -97,8 +101,9 @@ when all three hold:
 
 Measuring against the live window's own drift removes D2.
 
-What this means in practice: an edge the size the backtests show (about 0.15
-of a move's standard deviation per call) needs some 45 effective calls before a
+What this means in practice: an edge just large enough to clear the backtest
+bar (about 0.15 of a move's standard deviation per call, for a class with some 300
+effective calls; the backtests show none today) needs some 45 effective calls before a
 live t of 1 is even expected, which is years of closing Reads. That is the
 honest answer to "when could a call be printed?", and the Read's pending text
 now shows both numbers: independent calls of the ten needed, and live t of the
@@ -173,7 +178,7 @@ a silent one.
   difference is exactly zero. The pooling and its date-clustered t are as
   documented, and the holdout cut removes forward returns as well as signals.
 * **The gate.** No side clears 2.6: the smaller t runs from −1.09 (crypto
-  long, date-clustered −0.61) to +0.47 (US short). So no call is printed today,
+  short, date-clustered) to +0.47 (US short). So no call is printed today,
   before or after these fixes.
 * **The live record.** The real ledger was graded with the new code. 110
   entries move a session or more later, nothing has matured, and every side is

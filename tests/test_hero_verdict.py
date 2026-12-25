@@ -223,3 +223,22 @@ def test_an_edge_period_is_written_in_month_names():
     assert _period_span("2021-03-01", "2021-03-31") == "Mar 2021"
     assert _period_span("2021-03-01", "2022-02-28", two_lines=True) == "Mar 2021<br>→ Feb 2022"
     assert _period_span("", None) == " → None"          # not dates: as they came, never an error
+
+
+def test_the_shown_t_is_the_one_the_gate_reads():
+    # A pooled t above the bar beside "NOT LICENSED" would contradict itself.
+    rec = dict(RECORD, long=dict(GOOD, t=3.4, t_dates=1.9))
+    v = _v(class_record=rec, live=LIVE)
+    edge = next(g for g in v["evidence"] if g["name"] == "edge")
+    assert v["trust"]["t"] == 1.9 and "t +1.90" in v["limit"] and "t +1.90" in edge["detail"]
+    assert "3.40" not in v["limit"] + edge["detail"] and edge["value"] < 1.0
+
+
+def test_a_carried_swayam_reading_keeps_its_own_date():
+    import pandas as pd
+    from pipeline.verdict import breadth_at
+    sw = pd.DataFrame({"Oversold_Pct": [30.0, 30.0], "Overbought_Pct": [5.0, 5.0]},
+                      index=pd.to_datetime(["2026-12-23", "2026-12-24"]))
+    day = pd.Timestamp("2026-12-24")
+    assert breadth_at(sw, day, pd.Timestamp("2026-12-23"))["asof"] == pd.Timestamp("2026-12-23")
+    assert breadth_at(sw, day, day)["asof"] == day and breadth_at(sw, day)["asof"] == day

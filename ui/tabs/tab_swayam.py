@@ -268,7 +268,11 @@ def render_swayam_tab(selected_tf: str | None = None, edge: dict | None = None,
 
     stance = ("depressed — its own views lean oversold" if net > 10 else
               "stretched up — its own views lean overbought" if net < -10 else
-              "balanced — its own views are split")
+              "balanced — its own views are split" if max(os_, ob_) > 10 else
+              "ordinary — few of its views read it either way")
+    if abs(net) > 10 and max(os_, ob_) < 50:
+        stance = (f"only mildly {'depressed' if net > 0 else 'stretched up'} — "
+                  f"{100 - os_ - ob_:.0f}% of the views read it neither way")
     render_section_header(
         "Swayam — The Instrument's Own Read",
         f"Net breadth {net:+.0f} pts: {os_:.0f}% of {n_views} views read the instrument "

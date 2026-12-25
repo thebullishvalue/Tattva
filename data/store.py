@@ -377,8 +377,11 @@ def digest(frame: pd.DataFrame | None) -> str:
 def _by_month(kind: Kind, frame: pd.DataFrame) -> dict[str, pd.DataFrame]:
     if frame is None or frame.empty:
         return {}
-    keys = kind.dates(frame).strftime("%Y-%m")
-    return {m: kind.tidy(frame[keys == m]) for m in sorted(set(keys))}
+    # Months as integers: as text, every fetch spent 8 s here (formatting 640,000
+    # dates, then comparing them all once per month), cached prices or not.
+    dates = pd.DatetimeIndex(kind.dates(frame))
+    keys = np.asarray(dates.year * 12 + dates.month - 1)
+    return {f"{k // 12:04d}-{k % 12 + 1:02d}": kind.tidy(frame[keys == k]) for k in np.unique(keys)}
 
 
 # ══════════════════════════════════════════════════════════════════════════════

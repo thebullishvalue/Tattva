@@ -63,7 +63,7 @@ from data.fetcher import (
     with_fills,
 )
 from pipeline import ledger
-from pipeline.prep import config_for, fetch_window, prepare
+from pipeline.prep import FeedStopped, config_for, fetch_window, prepare
 from pipeline.run import run_prepared
 from pipeline.verdict import breadth_at, compute_verdict, mula_asof
 from engines.mula.valuation import (MIN_PRINTS, PANEL_MIN_COVERAGE, PANEL_MIN_PRINTS,
@@ -190,15 +190,17 @@ def unprinted(df: pd.DataFrame, through: pd.Timestamp) -> list[str]:
 SERIES_TICKERS = {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF, **INDEX_TARGETS_MAP, **ALL_TARGETS}
 
 
-def rebuild_closes(df: pd.DataFrame, through: pd.Timestamp, closes=None) -> pd.DataFrame | None:
+def rebuild_closes(df: pd.DataFrame, through: pd.Timestamp, closes=None, only=None) -> pd.DataFrame | None:
     """The missing closes of ``through`` from the source's hourly bars, as a one-row wide frame.
 
-    ``closes`` is ``data.hourly.session_closes`` (a test passes its own). None
+    ``closes`` is ``data.hourly.session_closes`` (a test passes its own);
+    ``only`` limits the work to those series. None
     when nothing could be rebuilt.
     """
     if closes is None:
         from data.hourly import session_closes as closes
-    want = {n: SERIES_TICKERS[n] for n in unprinted(df, through) if n in SERIES_TICKERS}
+    want = {n: SERIES_TICKERS[n] for n in unprinted(df, through)
+            if n in SERIES_TICKERS and (only is None or n in only)}
     if not want:
         return None
     try:
@@ -405,8 +407,12 @@ def main(targets=None) -> int:
                                   wait_for=wait_budget(through, pd.Timestamp.now(tz="UTC")),
                                   fetch=lambda: _fetch_panel(*fetch_window(), force=True, keep=False))
     store.wait()
-    if not settled:
-        rebuilt = rebuild_closes(with_fills(df, fills), through)
+    targets = list(targets or CATALOGUE_TARGETS)
+    # A settled session can still lack a TARGET's bar: nine in ten instruments
+    # settle it, and on 24 Dec 2026 the missing tenth held every crypto coin.
+    late = [t for t in unprinted(with_fills(df, fills), through) if t in targets]
+    if not settled or late:
+        rebuilt = rebuild_closes(with_fills(df, fills), through, only=None if not settled else late)
         if rebuilt is not None:
             store.save("hourly", rebuilt, background=False)
             fills = store.archived("hourly")
@@ -421,7 +427,6 @@ def main(targets=None) -> int:
           + (f" (left out the open session {newest:%Y-%m-%d})" if newest > through else ""))
 
     # Keep what this run reads, then read only what was kept.
-    targets = list(targets or CATALOGUE_TARGETS)
     bars = {}
     for target in targets:
         ticker = CATALOGUE_TARGETS.get(target)
@@ -468,6 +473,8 @@ def main(targets=None) -> int:
             rows.append(row)
             print(f"closing: {target:<24} {row['date']:%Y-%m-%d}  {row['signal']!s:<14} "
                   f"osc {row['fvo']:+.2f}  {time.monotonic() - t:.0f}s")
+        except FeedStopped as e:      # nothing to value, and nothing to retry: not a failed night
+            print(f"closing: {target:<24} not valued: {e}")
         except Exception as e:  # noqa: BLE001 - one target must not cost the others their Read
             failed.append(target)
             print(f"closing: {target:<24} FAILED {type(e).__name__}: {e}", file=sys.stderr)

@@ -212,6 +212,26 @@ def closing_notice(lag: dict | None) -> dict | None:
     }
 
 
+def on_carried_price(kept: pd.DataFrame, prints: pd.DataFrame) -> pd.Series:
+    """Reads made on the session before's price, because the source had not posted their own.
+
+    Such a Read repeats the previous session's final price to the last digit
+    while its own session's final price is another number. It is kept as issued,
+    and graded nowhere: it says nothing about the session it is dated.
+    """
+    out = pd.Series(False, index=kept.index)
+    if prints is None or "price" not in kept:
+        return out
+    for i, r in kept.iterrows():
+        if r["target"] not in prints.columns:
+            continue
+        s = prints[r["target"]].dropna()
+        pos = int(s.index.searchsorted(pd.Timestamp(r["date"]).normalize()))
+        if 0 < pos < len(s) and s.index[pos] == pd.Timestamp(r["date"]).normalize():
+            out.at[i] = bool(r["price"] == s.iloc[pos - 1] and r["price"] != s.iloc[pos])
+    return out
+
+
 def graded(kept: pd.DataFrame, prints: pd.DataFrame | None = None) -> pd.DataFrame:
     """``kept`` with each Read's outcome, measured on the source's FINAL values.
 
@@ -229,8 +249,9 @@ def graded(kept: pd.DataFrame, prints: pd.DataFrame | None = None) -> pd.DataFra
         prints = store.archived("panel") if store.store() is not None else None
     if prints is None or prints.empty or out.empty:
         return out
+    carried = on_carried_price(out, prints)
     for i, r in out.iterrows():
-        if r["target"] not in prints.columns:
+        if r["target"] not in prints.columns or carried.at[i]:
             continue
         s = prints[r["target"]].dropna()
         d = pd.Timestamp(r["date"]).normalize()

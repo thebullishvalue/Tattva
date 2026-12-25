@@ -743,17 +743,23 @@ def render_ticker(frame, instruments: tuple[str, ...] = TICKER_INSTRUMENTS,
     if not cols:
         return
 
-    tail = frame[cols].tail(2)
-    if len(tail) < 2:
+    if len(frame) < 2:
         return
-    prev, last = tail.iloc[0], tail.iloc[1]
+    # Each instrument's last two PRINTS, not the frame's last two rows. A market
+    # that did not trade is carried forward in the frame, so on a holiday the
+    # whole tape read 0.00%. Twenty rows reach past any closure.
+    from data.fetcher import unpack_mask
+    tail = frame[cols].tail(20)
+    mask = unpack_mask((frame.attrs or {}).get("printed"), frame.index)
+    if mask is not None:
+        tail = tail.where(mask.reindex(columns=cols, fill_value=True).tail(20))
 
     items: list[str] = []
     for c in cols:
-        try:
-            p1, p0 = float(last[c]), float(prev[c])
-        except (TypeError, ValueError):
+        prints = pd.to_numeric(tail[c], errors="coerce").dropna()
+        if len(prints) < 2:
             continue
+        p1, p0 = float(prints.iloc[-1]), float(prints.iloc[-2])
         if not (np.isfinite(p1) and np.isfinite(p0)) or p0 == 0:
             continue
         chg = (p1 / p0 - 1.0) * 100.0
@@ -774,7 +780,7 @@ def render_ticker(frame, instruments: tuple[str, ...] = TICKER_INSTRUMENTS,
     run = "".join(items)
     duration = max(40.0, len(items) * float(seconds_per_item))
     st.markdown(
-        f'<div class="ticker" role="marquee" aria-label="Live macro tape">'
+        f'<div class="ticker" role="marquee" aria-label="Macro tape, each market at its last session">'
         f'<div class="tt-track" style="--tt-duration:{duration:.0f}s">{run}{run}</div>'
         f'</div>',
         unsafe_allow_html=True,

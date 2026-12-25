@@ -376,35 +376,11 @@ def _render_data_home(target: str, signal: dict) -> None:
     kept = ledger.history(target)
     if kept.empty:
         return
-    shown = ledger.graded(kept.tail(15)).iloc[::-1]
-    now_px = (signal or {}).get("actual")
-    rows = []
-    for _, r in shown.iterrows():
-        px, fin = r.get("price"), r.get("final")
-        base = fin if (fin is not None and np.isfinite(fin)) else px
-        since = (float(now_px) / float(base) - 1.0) * 100.0 if (now_px and base and np.isfinite(base)) else np.nan
-        issued = pd.Timestamp(r["issued_at"]).tz_convert("Asia/Kolkata")
-        hit = r.get("hit")
-        rows.append({"Session": pd.Timestamp(r["date"]).strftime("%d %b %Y"),
-                     "Read": r.get("signal") or "", "State": r.get("state") or "",
-                     "Oscillator": r.get("fvo"), "Price": px, "Final": fin, "Since %": since,
-                     "After %": r.get("after_pct"),
-                     "Right": "" if hit is None else ("yes" if hit else "no"),
-                     "Licensed": "yes" if bool(r.get("licensed")) else "",
-                     "By": "closing run" if r.get("issued_by") == "close" else "app",
-                     "Version": r.get("version") or "", "Issued": f"{issued:%d %b %H:%M} IST"})
-    render_table_panel(pd.DataFrame(rows), "system-ledger", "The Read, As It Was Shown",
-                       units="kept in the ledger, newest first", windowed=False, label_col="Session",
-                       max_height=360, col_precision={"Oscillator": 2, "Price": 2, "Final": 2,
-                                                       "Since %": 1, "After %": 1},
-                       sign_color_cols={"Oscillator", "Since %", "After %"})
     n_close = int((kept["issued_by"] == "close").sum()) if "issued_by" in kept else 0
     render_note(f"{len(kept):,} Read{'s' if len(kept) != 1 else ''} kept for {target} since "
                 f"{pd.Timestamp(kept['date'].min()):%d %b %Y}, {n_close:,} of them by the closing run. "
                 f"The closing run reads every catalogue target once a session, after every market has "
                 f"closed (04:01 IST), and its Read is the session's record; a session it has not reached "
                 f"keeps the last Read the app showed. Written when issued and never rebuilt: unlike the "
-                f"record above, the ledger does not change when the engines do. Price is what the Read "
-                f"saw; Final is the source's final print for that session, and Since % and After % "
-                f"(the move over the Read's horizon, blank until it has passed) are measured from it, "
-                f"so a Read is judged on what was known then and on what really happened.")
+                f"record above, the ledger does not change when the engines do. Overview lists the newest "
+                f"under As Issued.")

@@ -90,10 +90,16 @@ estimators' origin does not move from day to day.
 
 ## Reading the Pages
 
+- **The landing page** — every catalogue target's Read at the last close, as
+  the nightly run issued it, cheapest first, with what changed since the close
+  before. Each name opens that target. A change is stated only between versions
+  that value a target the same way (`core.config.VALUATION_SINCE`); otherwise
+  the row says the engine was updated. It needs the data repository.
 - **Overview** — the read, the class record and this target's own, how much
-  of past gaps' closing price did, then the six readings.
-- **Universe** — every catalogue target's state, gap, percentile and own
-  record; open any of them.
+  of past gaps' closing price did, the six readings, then this target's past
+  Reads as they were issued.
+- **Universe** — the same last-close board, and a scan of every target on
+  today's prices.
 - **Mūla** — price against fair value with the oscillator and its no-claim
   band; the error-correction read; model quality; drivers; how broad the
   mispricing is across 1-month / 1-quarter / 1-year windows.
@@ -108,6 +114,13 @@ estimators' origin does not move from day to day.
   and its class, how the gap has closed (price vs fair value, by side),
   data-layer health. Every IC is read against its own standard error.
   **Data** — the joined record, exportable.
+
+**Addresses.** Every page and target has one: `/?target=Gold`,
+`/mula?target=Nifty%2050`, `/?target=RELIANCE.NS`, `/?target=US:AAPL`. It can be
+linked, bookmarked and reloaded, and Back returns to the target before.
+
+**Sessions share finished runs.** A run on the same prints, day and version is
+computed once per server (`pipeline/results.py`, at most 16 held).
 
 ## Data
 
@@ -125,7 +138,14 @@ estimators' origin does not move from day to day.
 Every external call goes through a two-tier cache, a consecutive-failure
 circuit breaker, retry with backoff and a stale-snapshot fallback. A target
 whose own price changed on fewer than half of its last 252 sessions is refused
-as not live.
+as not live, and so is one whose source has posted nothing for more than ten
+sessions (no live target has missed more than two in a row in three years).
+
+**A target is valued through its own last print.** A session its source has not
+posted yet is not valued, so a Read is never yesterday's price under today's
+date. The closing run rebuilds a missing target's close from hourly bars where
+it can. Fourteen crypto Reads kept before 3.13.0 (21 and 24 Dec 2026) were made
+on the session before's price; they stay as issued, marked, and are not graded.
 
 **Limits worth knowing.**
 
@@ -171,8 +191,9 @@ repository** (`data/store.py`):
   and oscillator, the signal, whether it was licensed, Swayam's breadth, the
   precedent base rate, the price, the version and the panel fingerprint). It is
   the last Read shown while that session was the newest, written when it was
-  shown, from a live or cached pull only, and never rebuilt. The System page
-  lists this target's kept Reads.
+  shown, from a live or cached pull only, and never rebuilt. The landing page
+  and Universe show every target's newest closing Read ("The Last Close");
+  Overview lists this target's own ("As Issued").
 
 How a run uses it:
 
@@ -318,8 +339,8 @@ not deterministic, and either is worth knowing the next morning.
 
 **Grading a Read.** A Read is judged on what was known when it was issued and
 on what then happened. It is kept as shown, draft prices and all; its outcome
-is measured on the source's final values. On the System page, Price is what the
-Read saw, Final the session's final print, Since % and After % (the move over
+is measured on the source's final values. Under As Issued on Overview, Price is
+what the Read saw, Final price the session's final print, Since % and After % (the move over
 the Read's horizon, blank until it has passed) run from Final, and Right says
 whether a bullish or bearish Read pointed the right way.
 

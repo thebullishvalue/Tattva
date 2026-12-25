@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 import numpy as np
 import pandas as pd
 
+from pipeline.prep import own_prints
 from core.config import (ALL_TARGETS, GLOBAL_MACRO_MAP, INDEX_TARGETS_MAP, MACRO_SYMBOLS_YF,
                          SESSION_FRESH_FLOOR, STALENESS_DAYS)
 from core.logger_config import console
@@ -58,8 +59,14 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
         try:
             _all_dates = pd.to_datetime(df[DATE_COL], errors="coerce", dayfirst=True)
             _mask = _all_dates.notna()
+            own = None
             if target in df.columns:
                 _mask &= pd.to_numeric(df[target], errors="coerce").notna()
+                # The session the target last PRINTED, where the valuation ends
+                # (pipeline.prep): a carried price is not a current one.
+                own = own_prints(df, target)
+                if own is not None:
+                    _mask &= own
             _cand = _all_dates[_mask]
             _sm = session_mask(_tgt_ticker, _cand) if len(_cand) else np.zeros(0, dtype=bool)
             _dates = _cand[_sm] if _sm.any() else _cand
@@ -242,7 +249,7 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         j -= 1
                     t_last = (pd.Timestamp(_all_dates.iloc[j]).to_pydatetime()
                               if j < len(tv) - 1 and pd.notna(_all_dates.iloc[j]) else None)
-                    if t_last is not None:
+                    if t_last is not None and own is None:      # else the status above says it
                         t_behind = trading_days_behind(_tgt_ticker, t_last.date(), today)
                         if t_behind >= 1:
                             if is_session(_tgt_ticker, today) and t_behind == 1:

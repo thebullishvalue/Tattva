@@ -18,6 +18,7 @@ from core.logger_config import console
 from pipeline.scan import scan
 from ui.components import (render_empty_state, render_kpi_strip, render_note,
                            render_section_header, render_table_panel)
+from ui.desk import render_desk
 from ui.theme import progress_bar
 
 _CLASS_NAMES = {"commodity": "Commodity", "fx": "FX", "crypto": "Crypto",
@@ -46,9 +47,10 @@ def _display(res: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
-def render_universe_tab(df: pd.DataFrame, active_target: str) -> None:
+def render_universe_tab(df: pd.DataFrame, active_target: str, theme: str = "Paper") -> None:
+    render_desk(theme=theme, key="universe-desk")
     render_section_header(
-        "Universe — Where Everything Stands",
+        "On Today's Prices",
         "Mūla's valuation of every catalogue target against the same macro cross-section, "
         "cheapest first. The gap is in units of its one-session spread; the hit rates are each "
         "target's own claims on the side it is on today, against what that direction earned "
@@ -110,12 +112,11 @@ def render_universe_tab(df: pd.DataFrame, active_target: str) -> None:
         render_note("Not valued: " + "; ".join(f"{t} ({e})" for t, e in zip(bad["target"], bad["error"])) + ".")
 
     names = list(view["Target"])
-    c1, c2 = st.columns([3, 1], gap="small")
+    c1, c2 = st.columns([3, 1], gap="small", vertical_alignment="bottom")
     with c1:
         pick = st.selectbox("Open a target", names, key="universe_pick",
                             index=names.index(active_target) if active_target in names else 0)
     with c2:
-        st.markdown('<div style="height:1.75rem"></div>', unsafe_allow_html=True)
         if st.button("Analyse", key="universe_open", width="stretch") and pick != active_target:
             st.session_state["active_target"] = pick
             st.session_state.pop("engine", None)

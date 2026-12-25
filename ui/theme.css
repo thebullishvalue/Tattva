@@ -2544,6 +2544,57 @@
    layer is dark. Painted from our page token in both appearances. */
 .stTabs::after { background-image: linear-gradient(to right, transparent, var(--bg)) !important; }
 
+/* ── TATTVA · THE DESK BOARD ─────────────────────────────────────────────────
+   The last close, every target. A table in the page rather than in the family's
+   iframe, because each name is a link that opens its target and a frame cannot
+   navigate the page. Same type, rules and padding as the framed table. */
+.lede-cta a, .desk-board a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.lede-cta a:hover, .desk-board a:hover { text-decoration: underline; }
+.lede-cta a:focus-visible, .desk-board a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A script with nothing to show, and no gap in the page's rhythm. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-address-watch), .st-key-address-watch { display: none; }
+.desk-board { overflow-x: auto; }
+.desk-board table { width: 100%; border-collapse: collapse; border: 0; margin: 0;
+    font-family: var(--mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.desk-board th, .desk-board td { border: 0; border-bottom: 1px solid var(--line-faint);
+    padding: 6px 0.75rem; text-align: left; white-space: nowrap; line-height: 1.5; color: var(--ink-tertiary); }
+.desk-board th { font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.12em; border-bottom-color: var(--line); padding: 0.5rem 0.75rem; }
+.desk-board tbody tr:last-child td { border-bottom: 0; }
+.desk-board tbody tr:hover { background: var(--accent-fill); }
+.desk-board .num { text-align: right; color: var(--ink); }
+.desk-board th.num { color: var(--ink-tertiary); }
+.desk-board .st, .desk-board strong { color: var(--ink); font-weight: 600; }
+.desk-board .up { color: var(--long); } .desk-board .down { color: var(--short); }
+.desk-board .gap-bar { position: relative; display: block; width: 120px; height: 8px;
+    background: linear-gradient(to right, transparent calc(50% - 0.5px), var(--line-strong) calc(50% - 0.5px),
+        var(--line-strong) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.desk-board .gap-bar i { position: absolute; top: 1px; height: 6px; background: var(--neutral); border-radius: 1px; }
+@media (max-width: 900px) {
+    .desk-board .opt { display: none; }
+    .desk-board th, .desk-board td { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .desk-board td { padding-top: 11px; padding-bottom: 11px; }    /* a row is a finger tall */
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   TATTVA · THE RAIL AT LAPTOP HEIGHT
+   Tattva's rail is the family's longest (eight pages, two pickers, two
+   buttons): 1,022px of it. The appearance switch stays pinned to the foot, so
+   on a 900px screen it lay over Refresh Data and Start Over. Below that height
+   the same rail is drawn closer together, and all of it fits in 880px.
+   ───────────────────────────────────────────────────────────────────────── */
+@media (max-height: 1023px) and (min-width: 1025px) {
+    [data-testid="stSidebarUserContent"] { padding-top: 0 !important; }
+    [data-testid="stSidebarNav"] { padding-top: 0; }
+    [data-testid="stSidebarNavSeparator"] { padding-top: var(--s1) !important; }
+    [data-testid="stSidebarNavLinkContainer"] { margin: 0 var(--s2); }
+    [data-testid="stSidebarNavLink"] { padding-top: 5px !important; padding-bottom: 5px !important; }
+    [data-testid="stNavSectionHeader"] { padding-top: var(--s1) !important; padding-bottom: 0 !important; }
+    [data-testid="stSidebarUserContent"] .sidebar-title { margin-top: var(--s1); }
+    [data-testid="stSidebar"] .st-key-appearance { padding-top: 0; }
+    [data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-appearance) { padding-bottom: var(--s3) !important; }
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    FIDELITY — measured defects, fixed at the rule that caused them
    Found by a scan of every page, tab and expander at 1440 / 1024 / 834 /

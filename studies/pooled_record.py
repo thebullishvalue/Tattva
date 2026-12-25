@@ -65,7 +65,7 @@ def graded_targets() -> list[str]:
 
 
 def fit_fvo(df: pd.DataFrame, target: str, today: pd.Timestamp) -> tuple[pd.Series, pd.Series, int]:
-    prep = prepare(df, target)
+    prep = prepare(df, target, stopped_ok=True)     # its past claims were real ones
     eng = run_mula(prep, today=today)
     fvo = pd.Series(eng.ts_data["FVO"].to_numpy(dtype=float), index=prep.calendar)
     return fvo, prep.price, int(prep.config.forecast_horizon)

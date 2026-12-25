@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.12.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.13.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -38,7 +38,7 @@ It runs on free **yfinance** data. No API keys, no secrets, no database.
 | **Swayam** | *What does the target's own price say?* | Fifteen causal views of the target's own OHLCV (timescale × macro-anchored or price-only × mechanism), each weighted by its own realised skill. Published as net breadth: views reading it oversold minus views reading it overbought. |
 | **Convergence** | *Do the two lean the same way?* | The two leans joined by date: how often they agree in sign — beside a stand-in that replaces Swayam with the sign of the last five sessions' return, which agrees about as often — their consensus on a common scale, and the sessions on which they part company. Described, not graded. |
 | **Precedent** | *What followed states like today's?* | Mahalanobis analog matching over the system's own state under a Theiler exclusion window — a base rate across 1/3/5/10/20/60 sessions, printed against the target's own drift over the same history, with the matcher's walk-forward skill graded against that drift. It has not beaten drift on any catalogue target at 10 sessions, so it is context, not a forecast. |
-| **Universe** | *Where does everything stand?* | Mūla on every catalogue target in one scan, cheapest first, each with its own record. |
+| **Universe** | *Where does everything stand?* | Every target's Read at the last close, with what changed (also on the landing page), and Mūla on every target in one scan, each with its own record. |
 
 **The read** on the Overview page is a state and, if licensed, a call:
 

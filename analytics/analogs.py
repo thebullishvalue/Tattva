@@ -122,16 +122,17 @@ def select_analogs_theiler(
     if positions is None:
         positions = np.arange(len(scores))
     order = np.argsort(scores)[::-1]
+    times = np.asarray(positions, dtype=np.int64)[order]
+    free = np.ones(len(order), dtype=bool)      # not within ``gap`` of an accepted analog
     accepted: list[int] = []
-    accepted_time: list[int] = []
-    for pos in order:
-        p = int(pos)
-        t = int(positions[p])
-        if all(abs(t - a) >= gap for a in accepted_time):
-            accepted.append(p)
-            accepted_time.append(t)
-            if len(accepted) >= top_n:
-                break
+    i = 0
+    while len(accepted) < top_n and i < len(order):
+        i += int(np.argmax(free[i:]))           # the best candidate still free
+        if not free[i]:
+            break
+        accepted.append(int(order[i]))
+        free &= np.abs(times - times[i]) >= gap
+        i += 1
     return np.array(accepted, dtype=np.int64)
 
 

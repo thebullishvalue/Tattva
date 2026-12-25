@@ -1182,6 +1182,10 @@ def fetch_commodity_dataset(
     return screen_glitches(with_fills(df, _stored_fills())), err
 
 
+#: The panel last handed to the store by this process (:func:`_fetch_panel`).
+_kept_panel: tuple | None = None
+
+
 def _fetch_panel(
     start_date: pd.Timestamp | str,
     end_date: pd.Timestamp | str,
@@ -1241,7 +1245,14 @@ def _fetch_panel(
         return None, err or "The archive and the live pull were both empty."
     if keep and live is not None and len(df) > 1:
         settled = _prints(df).iloc[:-1]
-        store.save("panel", settled)
+        # A cached pull this process has already handed to the store holds nothing
+        # new; comparing it again cost every reload two seconds.
+        global _kept_panel
+        mark = (store.store(), _panel_fingerprint(df), str(df.index.max()))
+        if (str(live.attrs.get("source")) != "cache" or mark != _kept_panel
+                or store.status().get("error")):
+            store.save("panel", settled)
+            _kept_panel = mark
     return df, None
 
 

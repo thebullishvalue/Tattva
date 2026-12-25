@@ -48,6 +48,7 @@ from analytics.analogs import (
     analog_skill_by_horizon,
 )
 from core.semantics import valuation_state
+from pipeline import results
 from ui.components import (
     render_section_header,
     render_metric_card,
@@ -279,9 +280,11 @@ def render_precedent_tab(
     _askc = st.session_state.get("_analog_skill_cache")
     if _askc is None or _askc.get("key") != _askk:
         try:
-            _skill = analog_skill_by_horizon(
-                ts, active_target, tuple(hold_horizons), mom_window=mom_window,
-            )
+            def _walk():
+                return analog_skill_by_horizon(
+                    ts, active_target, tuple(hold_horizons), mom_window=mom_window)
+            _run = st.session_state.get("run_key")
+            _skill = results.memo(f"skill|{_askk}|{_run}", _walk) if _run else _walk()
         except Exception:
             _skill = {}
         _askc = {"key": _askk, "skill": _skill}

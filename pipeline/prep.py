@@ -27,6 +27,11 @@ DATE_COL = "DATE"
 LIVENESS_WINDOW = 252
 LIVENESS_FLOOR = 0.50
 
+#: Sessions a target may go without a print of its own before its feed counts
+#: as stopped. Measured on the catalogue, Dec 2026: over the last 750 sessions
+#: no live target missed more than 2 in a row, and Jeera had missed 96.
+FEED_STOPPED_AFTER = 10
+
 
 class PrepError(Exception):
     """Data preparation could not produce a usable panel.
@@ -73,8 +78,25 @@ def config_for(target: str) -> InstrumentConfig:
         return InstrumentConfig()
 
 
-def prepare(df: pd.DataFrame, target: str) -> PreparedPanel:
-    """Build ``target``'s panel from the shared model matrix ``df``."""
+class FeedStopped(PrepError):
+    """The target's source has posted nothing for more than ``FEED_STOPPED_AFTER`` sessions."""
+
+
+def own_prints(df: pd.DataFrame, target: str) -> pd.Series | None:
+    """Which rows of ``df`` hold the target's own print; None when the fetch did not record it."""
+    from data.fetcher import unpack_mask
+    mask = unpack_mask((df.attrs or {}).get("printed"), df.index)
+    if mask is None or target not in mask.columns or not mask[target].any():
+        return None
+    return mask[target]
+
+
+def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> PreparedPanel:
+    """Build ``target``'s panel from the shared model matrix ``df``.
+
+    ``stopped_ok`` keeps a target whose feed has stopped, through its last print:
+    for grading the past, where dropping it would leave only the survivors.
+    """
     cfg = config_for(target)
     ticker = ALL_TARGETS.get(target)
     exch = resolve_exchange(ticker) or "weekday"
@@ -110,9 +132,28 @@ def prepare(df: pd.DataFrame, target: str) -> PreparedPanel:
     if len(data):
         mask = session_mask(ticker, data[DATE_COL])
         if mask.any():
-            data = data[mask].reset_index(drop=True)
+            data = data[mask]
     report["rows_session"] = len(data)
-    report["sessions_dropped"] = max(0, rows_pre - len(data))
+    # The calendar ends at the target's own last print. A session its source has
+    # not posted yet is a carried price, and valuing it put yesterday's price
+    # under today's date: every crypto Read of 24 Dec 2026 was made that way.
+    own = own_prints(df, target)
+    report["carried_tail"] = 0
+    if own is not None and len(data):
+        seen = np.flatnonzero(own.reindex(data.index).fillna(False).to_numpy(dtype=bool))
+        if len(seen):
+            report["carried_tail"] = len(data) - 1 - int(seen[-1])
+            if report["carried_tail"] > FEED_STOPPED_AFTER and not stopped_ok:
+                last = f"{pd.Timestamp(data[DATE_COL].iloc[int(seen[-1])]):%d %b %Y}"
+                raise FeedStopped(
+                    "Target feed stopped",
+                    f"{target}: no print since {last}, {report['carried_tail']} sessions.",
+                    f"{target}'s price source has posted nothing since {last} "
+                    f"({report['carried_tail']} sessions). It cannot be valued until the source returns.",
+                    report)
+            data = data.iloc[:int(seen[-1]) + 1]
+    data = data.reset_index(drop=True)
+    report["sessions_dropped"] = max(0, rows_pre - report["rows_session"])
 
     data[[target] + features] = data[[target] + features].ffill()
     data = data.dropna(subset=[target]).reset_index(drop=True)
@@ -206,6 +247,9 @@ def log_report(report: dict, stage: str = "complete") -> None:
                          f"{report.get('rows_final', '?')} final")
     console.item("Instruments", f"{report.get('feats_requested', '?')} requested · "
                                 f"{report.get('feats_kept', '?')} in the valuation panel")
+    if report.get("carried_tail"):
+        console.item("Left out · no print yet", f"{report['carried_tail']} newest session(s) the target's "
+                                                "source has not posted")
     if dropped:
         console.item("Dropped · too few prints",
                      f"{len(dropped)} → {', '.join(dropped[:6])}{'…' if len(dropped) > 6 else ''}")

@@ -9,6 +9,54 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.13.0] — 2026-12-25 — *Everything known, on arrival*
+
+The app was used as a person uses it, measured, and changed
+(`docs/EXPERIENCE_2026_12.md`: the vision, the before and after, what was left).
+No engine's method changed. No side clears the bar, so no call is printed.
+
+### Fixed
+- **A target is valued only through its own last print** (`pipeline/prep.py`). A session
+  its source had not posted was valued on the price before: fourteen kept crypto Reads
+  (21 and 24 Dec 2026). They stay as issued, are marked, and are graded nowhere.
+- **A feed that has stopped is refused** after ten sessions without a print. Jeera's
+  stopped on 5 Aug 2026 and it was still read every night. The closing run says
+  "not valued" and does not fail. The class record still grades its real history.
+- **The closing run rebuilds a late target's close** from hourly bars even when the
+  session as a whole is settled.
+- A failed fetch left a blank page and a failed engine a raw trace; both now say what
+  happened and offer a way on.
+- The tape read 0.00% for every market on a holiday; it now compares each instrument's
+  last two prints.
+- At laptop height the appearance switch covered Refresh Data and Start Over. On a phone
+  the rail stayed over the Read it had just run.
+
+### Added
+- **The Last Close** (`pipeline/desk.py`, `ui/desk.py`): every target's Read at the last
+  close and what changed, on the landing page and Universe. A change is shown only
+  between versions that value alike (`core.config.VALUATION_SINCE`). It stands above the
+  family landing's three segments, a deliberate exception: only Tattva has a nightly
+  record to show. Anyone who can open the app sees it.
+- **Addresses** (`pipeline/address.py`): a page and target can be linked, reloaded and
+  bookmarked, stocks included (`RELIANCE.NS`, `US:AAPL`); Back and Forward follow.
+- **As Issued** on Overview: the target's own kept Reads, moved from System.
+
+### Changed
+- Picking a target opens it. Page addresses are short (`/mula`), so old ones no longer
+  open. The duplicate Read tile on Overview is gone.
+
+### Performance
+- Sessions share finished runs (`pipeline/results.py`): a target already run on the same
+  prints opens in 3.5 s instead of 29.
+- A first Read takes about 20 s instead of 46 (`data/store.py` splits months as numbers;
+  a cached pull is not compared with the archive twice; the analog picker is vectorised).
+  Outputs are identical.
+
+### Docs
+- `docs/EXPERIENCE_2026_12.md`; `docs/GUIDE.md`. 26 new test cases (`tests/test_experience.py`).
+
+---
+
 ## [3.12.0] — 2026-12-25 — *What the first audit passed*
 
 A second full audit (`docs/SECOND_AUDIT_2026_12.md`). Two defects were in the

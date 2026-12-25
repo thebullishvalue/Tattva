@@ -37,8 +37,9 @@ os.environ.setdefault(
     os.path.join(os.path.expanduser("~"), ".cache", "tattva", "numba"),
 )
 
+import json
+import logging
 import sys
-import time
 import warnings
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -47,6 +48,7 @@ import html
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 # ── Warning suppression ──────────────────────────────────────────────────────
 # FutureWarning is pandas/numpy deprecation noise. RuntimeWarning is NOT
@@ -81,13 +83,13 @@ from ui.components import (
     render_kpi_strip,
     render_outcome_grid,
     render_system_grid,
-    panel,
     render_nav_brand,
     render_warning_box,
     render_top_bar,
     render_notice_rail,
     window_cutoff,
 )
+from ui.desk import render_as_issued, render_desk, target_link
 from ui.tabs.tab_mula import render_mula_tab
 from ui.tabs.tab_swayam import render_swayam_tab
 from ui.tabs.tab_diagnostics import render_diagnostics_tab
@@ -106,7 +108,7 @@ from core.config import EPOCH
 from pipeline.prep import PrepError, config_for, fetch_window, log_report, prepare
 from pipeline.freshness import freshness
 from pipeline.run import run_prepared
-from pipeline import ledger
+from pipeline import address, ledger, results
 from pipeline.verdict import breadth_at, compute_verdict, mula_asof, swayam_asof
 
 # ── Logger & Config ──────────────────────────────────────────────────────────
@@ -125,6 +127,7 @@ _BUNDLE_KEYS = (
     "swayam_n_eff", "swayam_native_last",
     "convergence_df", "divergence_events", "hero_series",
     "edges", "precedent_summary", "analogs", "precedent_skill",
+    "run_key",          # which finished run this is (pipeline.results)
 )
 # Keep the last N configs. Each entry is a full pipeline result; 6 covers a
 # session that browses a handful of targets without recomputing.
@@ -236,16 +239,21 @@ def _render_landing_page() -> None:
     """Cold start: the claim, then Engines, Inputs & Scope and Run Outputs (Arthagati's three)."""
     from core.config import TARGET_CATEGORIES, CATALOGUE_TARGETS
 
+    _quick = " · ".join(f'<a href="{target_link(t, theme_choice())}" target="_self">{html.escape(t)}</a>'
+                        for t in ("Gold", "USD/INR", "Bitcoin", "Nifty 50", "S&P 500"))
     st.markdown(
-        """<div class="lede">
+        f"""<div class="lede">
   <div class="lede-claim">One engine values the instrument against the world, a second
     reads its own price from a bank of views, and Tattva says where it stands — cheap, fair
     or rich — and issues a call only where that call's own record supports one.</div>
-  <div class="lede-cta">Pick an asset class and a target in the rail, then
-    <strong>Run Analysis</strong>.</div>
+  <div class="lede-cta">Pick a target in the rail and <strong>Run Analysis</strong>,
+    or open {_quick}</div>
 </div>""",
         unsafe_allow_html=True,
     )
+
+    # Filled last, so a slow store never holds the rest of the page.
+    desk_slot = st.container()
 
     render_section_header(
         "Engines",
@@ -282,6 +290,8 @@ def _render_landing_page() -> None:
         icon="target",
     )
     render_outcome_grid(_OUTPUTS)
+    with desk_slot:
+        render_desk(theme=theme_choice())
 
 
 _swayam_asof = swayam_asof
@@ -404,15 +414,110 @@ def _render_footer() -> None:
 #: Every page: (group, title, icon, url path). One table for both navigations: the app
 #: registers its pages on every run, hidden before a run, so the same addresses always resolve.
 PAGES = (
-    ("", "Overview", ":material/dashboard:", "_page_overview"),
-    ("Engines", "Convergence", ":material/merge_type:", "_page_convergence"),
-    ("Engines", "Mūla", ":material/monitoring:", "_page_mula"),
-    ("Engines", "Swayam", ":material/hub:", "_page_swayam"),
-    ("Engines", "Precedent", ":material/history:", "_page_precedent"),
-    ("Engines", "Universe", ":material/grid_view:", "_page_universe"),
-    ("System", "System", ":material/monitor_heart:", "_page_system"),
-    ("System", "Data", ":material/table_chart:", "_page_data"),
+    ("", "Overview", ":material/dashboard:", "overview"),
+    ("Engines", "Convergence", ":material/merge_type:", "convergence"),
+    ("Engines", "Mūla", ":material/monitoring:", "mula"),
+    ("Engines", "Swayam", ":material/hub:", "swayam"),
+    ("Engines", "Precedent", ":material/history:", "precedent"),
+    ("Engines", "Universe", ":material/grid_view:", "universe"),
+    ("System", "System", ":material/monitor_heart:", "system"),
+    ("System", "Data", ":material/table_chart:", "data"),
 )
+
+
+def _open_target(target: str) -> None:
+    """Make ``target`` the session's instrument: the rail's pickers follow, and it runs."""
+    st.session_state["active_target"] = target
+    for _k in ("engine", "engine_cache", "target_category", "target_select"):
+        st.session_state.pop(_k, None)
+
+
+def _watch_back(target: str) -> None:
+    """The two things only the browser can do: follow Back, and close a phone's rail.
+
+    Back to another target's address opens it. Streamlit 1.52 changes the address
+    on Back but sends the server the parameters of the page being left, so the bar
+    said one instrument and the page showed another. Reopening costs a reload, and
+    the run is held (``pipeline.results``)."""
+    with st.container(key="address-watch"):
+        components.html(
+            "<script>const w=window.parent,here=" + json.dumps(target).replace("<", "\\u003c") + ";"
+            "w.removeEventListener('popstate',w.__tattvaBack);"
+            "w.__tattvaBack=()=>{const t=new URLSearchParams(w.location.search).get('target');"
+            "if(t&&t!==here)w.location.reload()};"
+            "w.addEventListener('popstate',w.__tattvaBack);"
+            # On a phone the rail lies over the page: a new target closes it, or the
+            # Read just asked for stays hidden behind the control that asked.
+            "if(w.__tattvaShown!==here){w.__tattvaShown=here;"
+            "if(w.innerWidth<768){const b=w.document.querySelector("
+            "'[data-testid=stSidebar][aria-expanded=true] [data-testid=stSidebarCollapseButton] button');"
+            "if(b)b.click()}}</script>", height=0)
+
+
+def _read_address() -> None:
+    """Take the target and the appearance from the URL, when the reader changed it.
+
+    The app writes the same parameters (:func:`_write_address`), so a value
+    equal to the one it wrote last is its own echo. Any other is a link, a
+    reload, a bookmark or the Back button, and opens that target.
+    """
+    if "theme" in st.query_params and _THEME_CHOICE not in st.session_state:
+        st.session_state[_THEME_CHOICE] = ("Slate" if str(st.query_params["theme"]).lower() == "slate"
+                                           else "Paper")
+    raw = st.query_params.get("target")
+    if not raw or raw == st.session_state.get("_address"):
+        return
+    st.session_state["_address"] = raw
+    got = address.parse(raw)
+    if got is None:
+        st.session_state["_landing_notice"] = (
+            "No such target", f"The link asks for \u201c{raw[:40]}\u201d, which is not a target "
+                              "Tattva knows. Pick one below or in the rail.")
+        return
+    kind, name = got
+    if kind == "catalogue":
+        _open_target(name)
+    else:
+        ticker, exch = resolve_stock_symbol(name, kind)
+        if ticker is None:
+            st.session_state["_landing_notice"] = ("Symbol not found", str(exch))
+            return
+        base = ticker.rsplit(".", 1)[0] if kind == "india" else name
+        full = f"{base} ({exch})"
+        register_stock_target(full, ticker, kind)
+        st.session_state.setdefault("dynamic_stock_targets", {})[full] = {"ticker": ticker, "market": kind}
+        _open_target(full)
+        st.session_state[f"stock_symbol_{kind}"] = name
+    st.session_state["_open_now"] = True
+
+
+def _write_address(target: str, page: str = "") -> None:
+    """Put the target (and a non-default appearance) in the URL, so the page can be
+    linked, bookmarked and reloaded. Written only when it changed. ``page`` is the
+    url path of the page being drawn ("" for Overview)."""
+    meta = st.session_state.get("dynamic_stock_targets", {}).get(target) or {}
+    here = address.of(target, meta.get("ticker"), meta.get("market"))
+    st.session_state["_address"] = here
+    want = {"target": here}
+    if theme_choice() != APPEARANCES[0]:
+        want["theme"] = theme_choice().lower()
+    have = {k: st.query_params.get(k) for k in ("target", "theme") if k in st.query_params}
+    # Streamlit drops the parameters when a page is opened, which leaves a bare
+    # address in the browser's history. Back lands on it with nothing else changed:
+    # writing again there would push a new entry each time and Back could never pass.
+    said = (page, tuple(want.items()))
+    before, st.session_state["_address_said"] = st.session_state.get("_address_said"), said
+    if have != want and before != said:
+        st.query_params.from_dict(want)
+
+
+def _picked_target() -> None:
+    """The rail's Target picker changed: once a session is live, picking is opening."""
+    pick = st.session_state.get("target_select")
+    if st.session_state.get("run_analysis") and pick:
+        st.session_state["active_target"] = pick
+        for _k in ("engine", "engine_cache"):
+            st.session_state.pop(_k, None)
 
 
 def _hidden_pages(render) -> None:
@@ -433,11 +538,25 @@ def _hidden_pages(render) -> None:
                    for i, (_, title, icon, path) in enumerate(PAGES)], position="hidden").run()
 
 
+def _analysis_failed(reason: str, target: str) -> None:
+    """The page a failed analysis leaves: what failed, and a way on. The rail stays live."""
+    def page() -> None:
+        render_warning_box(
+            title=f"{target} could not be analysed",
+            content=(f"{reason[:300]}. The data is kept, and every other target can still "
+                     "be opened from the rail. Refresh data there fetches the prices again."))
+        if st.button("Try again", key="retry_run"):
+            st.session_state.pop("_failed_run", None)
+            st.rerun()
+    _hidden_pages(page)
+
+
 def main():
+    _live = st.session_state.get("active_target") if st.session_state.get("run_analysis") else None
     st.set_page_config(
-        page_title="TATTVA | Cross-Asset Valuation",
+        page_title=f"{_live} | TATTVA" if _live else "TATTVA | Cross-Asset Valuation",
         page_icon="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzNENkZFOCIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTggMTRsMy01IDIgMyAzLTQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzNENkZFOCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=",
-        layout="wide", initial_sidebar_state="expanded",
+        layout="wide", initial_sidebar_state="auto",   # open beside the page, closed over it on a phone
     )
     # Resolve the theme before anything is styled, from the durable choice, so
     # CSS, charts and tables agree on one value for the whole run.
@@ -452,6 +571,13 @@ def main():
     # survives reruns within a process but is rebuilt on restart. Idempotent.
     for _dname, _dmeta in st.session_state.get("dynamic_stock_targets", {}).items():
         register_stock_target(_dname, _dmeta["ticker"], _dmeta["market"])
+    # A session that opens on a page's address and runs at once would restart
+    # before any page was registered, and the browser would drop to Overview.
+    if "_pages_known" not in st.session_state:
+        st.session_state["_pages_known"] = True
+        st.navigation([st.Page(lambda: None, title=title, icon=icon, url_path=path, default=(i == 0))
+                       for i, (_, title, icon, path) in enumerate(PAGES)], position="hidden")
+    _read_address()
 
     # One main-area progress slot drives the fetch and every engine phase.
     progress_container = st.empty()
@@ -531,8 +657,11 @@ def main():
                 st.session_state["target_select"] = (
                     prev_commodity if prev_commodity in cat_targets else cat_targets[0]
                 )
-            selected_commodity = st.selectbox("Target", cat_targets, key="target_select")
+            selected_commodity = st.selectbox("Target", cat_targets, key="target_select",
+                                              on_change=_picked_target)
         df = None
+        # A link, a reload or Back asked for this target: run it without a click.
+        _open_now = bool(st.session_state.pop("_open_now", False))
         has_data = "data" in st.session_state and "run_analysis" in st.session_state
 
         if selected_commodity is None:
@@ -544,14 +673,21 @@ def main():
                 df = st.session_state["data"]
         elif not has_data:
             # Initial load: one target-agnostic fetch of the whole universe.
-            if st.button("Run Analysis", type="primary", width="stretch"):
+            if st.button("Run Analysis", type="primary", width="stretch") or _open_now:
                 progress_bar(progress_container, 3, "Fetching Market Data",
-                             "yfinance · global macro universe · daily history")
+                             "yfinance · global macro universe · daily history · usually under a minute")
                 df, error = fetch_commodity_dataset(*fetch_window())
                 if error or df is None:
+                    # The landing page still draws, with the reason on it: this
+                    # returned here before, and left the page blank.
                     progress_container.empty()
-                    st.error(f"Failed: {error}")
-                    return
+                    console.error(f"Market data unavailable: {error}")
+                    st.session_state["_landing_notice"] = (
+                        "Market data could not be fetched",
+                        f"{str(error or 'The source returned nothing.')} "
+                        "This is usually the source limiting requests for a few minutes. "
+                        "Run Analysis tries again.")
+                    st.rerun()
                 progress_bar(progress_container, 15, "Market Data Loaded",
                              f"{df.shape[1]} series × {df.shape[0]} rows · preparing analysis…")
                 _clear_results()
@@ -584,8 +720,12 @@ def main():
             for _k in ("run_analysis", "engine_cache", "results_cache"):
                 st.session_state.pop(_k, None)
 
+        _said = st.session_state.pop("_landing_notice", None)
+
         def _cold_start() -> None:
             _render_header()
+            if _said:
+                render_warning_box(title=_said[0], content=_said[1])
             if expired:
                 render_warning_box(
                     title="Session data expired",
@@ -688,8 +828,8 @@ def main():
     except PrepError as e:
         log_report(e.report, stage="fail")
         console.failure(e.title, e.detail)
-        message = e.user_message
-        _hidden_pages(lambda: st.error(message))
+        title, message = e.title, e.user_message
+        _hidden_pages(lambda: render_warning_box(title=title, content=message))
         return
     data = df  # the tape reads the fetched panel
     if prep.report.get("print_mask") == "inferred":
@@ -741,23 +881,41 @@ def main():
                                          f"{target_ohlcv.index[0]:%Y-%m-%d} → {target_ohlcv.index[-1]:%Y-%m-%d}")
         console.end_phase("Data preparation")
 
-        try:
-            result = run_prepared(
-                prep, df, ohlcv=target_ohlcv,
-                progress=lambda pct, title, detail="": progress_bar(progress_container, pct, title, detail))
-        except Exception as _run_exc:
-            console.error(f"Analysis failed: {type(_run_exc).__name__}: {_run_exc}")
-            console.end_run("FAILED")
-            raise
+        # The same target on the same prints may be finished already, by another
+        # visitor or by this one before a reload (pipeline.results).
+        _rkey = results.key(prep.cache_key, df, target_ohlcv)
+        if st.session_state.get("_failed_run", ("",))[0] == _rkey:
+            _analysis_failed(st.session_state["_failed_run"][1], active_target)
+            return
+        with results.computing(_rkey):
+            bundle = results.get(_rkey)
+            if bundle is not None:
+                console.success(f"{active_target} was already analysed on these prints — no recompute")
+            else:
+                try:
+                    result = run_prepared(
+                        prep, df, ohlcv=target_ohlcv,
+                        progress=lambda pct, title, detail="": progress_bar(progress_container, pct, title, detail))
+                except Exception as _run_exc:  # noqa: BLE001 - said on the page, traced in the console
+                    console.error(f"Analysis failed: {type(_run_exc).__name__}: {_run_exc}")
+                    logging.getLogger("pipeline").exception("Analysis failed")
+                    console.end_run("FAILED")
+                    progress_container.empty()
+                    st.session_state["_failed_run"] = (_rkey, f"{type(_run_exc).__name__}: {_run_exc}")
+                    _analysis_failed(st.session_state["_failed_run"][1], active_target)
+                    return
+                bundle = {bk: getattr(result, bk, None) for bk in _BUNDLE_KEYS}
+                bundle["run_key"] = _rkey
+                results.put(_rkey, bundle)
 
         for _bk in _BUNDLE_KEYS:
-            st.session_state[_bk] = getattr(result, _bk)
+            st.session_state[_bk] = bundle[_bk]
         st.session_state["engine_cache"] = cache_key
         console.summary("Run summary", {
-            "Mūla Rows": len(result.engine.ts_data),
-            "Swayam Views": len(result.swayam_view_dfs),
-            "Scored Sessions": len(result.convergence_df),
-            "Divergence Events": len(result.divergence_events),
+            "Mūla Rows": len(bundle["engine"].ts_data),
+            "Swayam Views": len(bundle["swayam_view_dfs"] or {}),
+            "Scored Sessions": len(bundle["convergence_df"]),
+            "Divergence Events": len(bundle["divergence_events"]),
             "Status": "SUCCESS",
         })
         console.end_run()
@@ -766,7 +924,6 @@ def main():
         _rcache[cache_key] = {bk: st.session_state.get(bk) for bk in _BUNDLE_KEYS}
         while len(_rcache) > _RESULTS_CACHE_MAX:
             _rcache.pop(next(iter(_rcache)))
-        time.sleep(0.25)
         progress_container.empty()
         st.rerun()
 
@@ -876,10 +1033,6 @@ def main():
         _has_rec = _trust.get("hit") is not None and _trust.get("base") is not None
         _has_own = bool(_own.get("n_claims")) and np.isfinite(_own.get("hit", np.nan))
         render_kpi_strip([
-            {"label": "Read", "value": verdict["signal"],
-             "subtext": verdict["action"]["label"].title(),
-             "color_class": ("success" if verdict["signal_class"] == "buy"
-                             else "danger" if verdict["signal_class"] == "sell" else "neutral")},
             {"label": "Valuation", "value": (_val.get("state") or "—").title() if _fvo_v is not None else "—",
              "subtext": (f"{_fvo_v:+.2f} · {_pct_txt}{abs(_val['pct']):.1f}% {_val['side']}"
                          + (f" · day {_val['run']}" if _val.get("run") else "")
@@ -909,7 +1062,7 @@ def main():
                          "price did; the rest was fair value moving to price. 100% = price did "
                          "all of it."),
              "color_class": "neutral"},
-        ], max_cols=6)
+        ], max_cols=5)
         render_section_header(
             "The Read",
             "Where the target sits against the cross-section, what followed the same reading "
@@ -917,6 +1070,7 @@ def main():
             icon="target", accent="accent",
         )
         render_hero_card(verdict)
+        _safe_render("As Issued", lambda: render_as_issued(active_target, signal))
 
     def _page_mula() -> None:
         _top_bar(windowed=True)
@@ -943,7 +1097,7 @@ def main():
 
     def _page_universe() -> None:
         _top_bar()
-        _safe_render("Universe", lambda: render_universe_tab(df, active_target))
+        _safe_render("Universe", lambda: render_universe_tab(df, active_target, theme_choice()))
 
     def _page_system() -> None:
         _top_bar()
@@ -962,7 +1116,10 @@ def main():
         pages.setdefault(group, []).append(
             st.Page(render_page[title], title=title, icon=icon, url_path=path, default=(i == 0)))
     st.session_state.pop("_pending_notices", None)     # shown on this render
-    st.navigation(pages, position="sidebar").run()
+    current = st.navigation(pages, position="sidebar")
+    _write_address(active_target, current.url_path)
+    current.run()
+    _watch_back(st.session_state["_address"])
 
     _render_footer()
 

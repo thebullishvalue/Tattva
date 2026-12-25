@@ -49,6 +49,7 @@ import pandas as pd
 from convergence.intelligence import EVIDENCE_T
 from core.config import CATALOGUE_TARGETS, asset_class
 from core.trust import load_record
+from pipeline import ledger
 
 #: Independent calls a class side needs before its live record is judged.
 MIN_INDEPENDENT = 10
@@ -118,6 +119,8 @@ def live_calls(kept: pd.DataFrame, prints: pd.DataFrame, horizon: int, lag: int,
     closes = kept[kept.get("issued_by") == "close"]
     if through is not None:
         prints = prints[prints.index <= pd.Timestamp(through)]
+    # A Read made on the session before's price says nothing of its own session.
+    closes = closes[~ledger.on_carried_price(closes, prints)]
     rows = []
     for target, g in closes.groupby("target"):
         if target not in prints.columns:

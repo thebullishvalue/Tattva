@@ -16,7 +16,6 @@ filtered the already-windowed frame again, in calendar days of its own.
 
 from __future__ import annotations
 
-from datetime import datetime
 
 import pandas as pd
 import streamlit as st
@@ -126,7 +125,7 @@ def render_data_tab(ts_filtered, ts, active_target):
     def _download() -> None:
         st.download_button(
             "Download the record (CSV)", csv_data,
-            f"tattva_{active_target}_{datetime.now().strftime('%Y%m%d')}.csv", "text/csv",
+            f"tattva_{active_target}_{pd.Timestamp.now(tz='Asia/Kolkata'):%Y%m%d}.csv", "text/csv",
         )
 
     render_table_panel(

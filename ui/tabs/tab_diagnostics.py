@@ -229,7 +229,7 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
             sub = f"{s['disk_entries']} disk · no fetch this run"
         with col:
             render_metric_card(
-                f"CACHE · {s['namespace'].upper()}",
+                f"CACHE · {s['namespace'].replace('_', ' ').upper()}",
                 f"{hit_pct:.0f}%" if total else "—",
                 sub,
                 color_cls,

@@ -9,6 +9,25 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.15.1] — 2026-12-27 — *A second look*
+### Changed
+- Convergence reads its stances in words ("Extreme bullish", not EXTREME_BULLISH), and yes or no.
+- Swayam's table of sessions is newest first, like every other.
+- Precedent writes its dates as 24 Dec 2026, and a move that rounds to 0.0% is neither green nor red.
+- **The family skill** has what this pass taught.
+
+### Fixed
+- **On a phone the rail closes when you press Run.** It stayed open over the page, so the result was hidden behind it.
+- Back leaves a page in one press. Each choice kept in the address had added a step.
+- On a phone, the returns in an analog card stand three to a row: "+10.8%" ran out of its cell.
+- **A figure is never cut in two.** On a 1280px laptop a long rupee amount dropped its last digit to a second line, and on
+  a phone its sign stood alone above it. The row now takes the size at which its longest figure fits.
+- A line never starts with a dot, and a plus or minus stays with its rupees.
+- Greek letters keep their case in headings: σ had become Σ, which means a sum.
+- A table one or two rows longer than its panel is shown whole, and an empty cell reads "—".
+
+---
+
 ## [3.15.0] — 2026-12-27 — *Clear Sight*
 ### Changed
 - **Easier to read, in both appearances.** Text stands at 7:1 or more against what it sits on (it was 4.5:1).

@@ -216,12 +216,14 @@ def _render_individual_views(swayam_view_dfs):
     with st.container(key="filterbar"):
         sym = st.selectbox("View", keys, key="swayam_sym_select")
     if sym and sym in swayam_view_dfs:
-        cdf = swayam_view_dfs[sym].iloc[-60:].copy()
+        cdf = swayam_view_dfs[sym].iloc[-60:].iloc[::-1].copy()      # newest first, like every table of sessions
         if isinstance(cdf.columns, pd.MultiIndex):
             cdf.columns = [c[0] for c in cdf.columns]
         cols_show = [c for c in ["Close", "MSF_Osc", "MMR_Osc", "Unified_Osc", "Condition",
                                  "Regime", "Vol_Regime", "Change_Point", "Confidence"]
                      if c in cdf.columns]
+        if "Change_Point" in cdf.columns:
+            cdf["Change_Point"] = np.where(cdf["Change_Point"].fillna(False).astype(bool), "yes", "no")
         render_table_panel(
             cdf[cols_show] if cols_show else cdf, "swayam-view-drilldown",
             units="last 60 sessions", windowed=False, index_label="Date", max_rows=60, max_height=520,

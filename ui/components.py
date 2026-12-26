@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import html as html_mod
+import re
 import re as _re
 from contextlib import contextmanager as _contextmanager
 
@@ -125,7 +126,7 @@ def render_section_header(
     # could not be placed and fell back to flowing under the title with its
     # own margin. That is the gap that made the subtitle read as a detached
     # paragraph.
-    desc_html = f'<div class="desc">{html_mod.escape(description)}</div>' if description else ""
+    desc_html = f'<div class="desc">{_glue(html_mod.escape(description))}</div>' if description else ""
     st.markdown(
         f'<div class="{hdr_class}">'
         f'<div class="{icon_class}">{svg}</div>'
@@ -144,7 +145,7 @@ def render_sub_header(title: str) -> None:
     the tab files had been hand-rolling as inline-styled divs at three
     different sizes.
     """
-    st.markdown(f'<div class="sub-head">{html_mod.escape(title)}</div>',
+    st.markdown(f'<div class="sub-head">{_glue(html_mod.escape(title))}</div>',
                 unsafe_allow_html=True)
 
 
@@ -158,7 +159,7 @@ def render_control_hint(text: str) -> None:
     visual hierarchy. Keep the text terse and ``·``-separated.
     """
     st.markdown(
-        f'<div class="control-hint">{html_mod.escape(text)}</div>',
+        f'<div class="control-hint">{_glue(html_mod.escape(text))}</div>',
         unsafe_allow_html=True,
     )
 
@@ -192,9 +193,21 @@ def render_note(text: str) -> None:
 # of markdown can wrap. The container carries `key="panel-<id>"`, and
 # theme.css styles `[class*="st-key-panel-"]`.
 
+def _glue(html: str) -> str:
+    """Running text that breaks after a dot, never before it, and keeps a sign with its rupees."""
+    return re.sub(r"([+\u2212-])\u20b9", "\\1\u2060\u20b9", html).replace(" \u00b7 ", "\u00a0\u00b7 ")
+
+
+def _own_case(html: str) -> str:
+    """Escaped heading text whose Greek letters keep their case: headings are set in capitals, and σ became Σ, a sum."""
+    # The mono face draws a combining hat beside its letter, so the hat is laid over it.
+    html = re.sub(r"([α-ω])\u0302", r'\1<span style="position:absolute;left:0">ˆ</span>', html)
+    return re.sub(r"[α-ω](<span [^>]*>ˆ</span>)?", r'<span style="text-transform:none;position:relative">\g<0></span>', html)
+
+
 def _phrases(text) -> str:
     """Escaped, with each part of "A · B · C" kept whole, so a line that wraps breaks at a dot."""
-    parts = html_mod.escape(str(text)).split(" · ")
+    parts = _own_case(html_mod.escape(str(text))).split(" · ")
     if len(parts) == 1:
         return parts[0]
     return " ".join(f'<span class="phrase">{p}{chr(0xa0) + "·" if i < len(parts) - 1 else ""}</span>'
@@ -287,7 +300,7 @@ def panel_foot(key: str, note: str = ""):
     foot = st.container(key=f"footband-{key}", horizontal=True, gap="small", vertical_alignment="center",
                         horizontal_alignment="right")
     if note:
-        foot.markdown(f'<div class="foot-note">{note}</div>', unsafe_allow_html=True)
+        foot.markdown(f'<div class="foot-note">{_glue(note)}</div>', unsafe_allow_html=True)
     return foot
 
 
@@ -453,6 +466,13 @@ def render_chip(label: str, tone: str = "neutral", *, as_html: bool = False) -> 
     return None
 
 
+def _figure(value) -> str:
+    """A card's value, with its longest word's length: theme.css sets the row smaller when that would not fit."""
+    text = str(value)
+    longest = min(20, max((len(word) for word in text.split(" ")), default=0))
+    return f'<h2 data-n="{longest}"><span>{html_mod.escape(text)}</span></h2>'
+
+
 def render_metric_card(
     label: str,
     value: str,
@@ -482,12 +502,12 @@ def render_metric_card(
             f'</div>'
         )
 
-    sub_metric_html = f'<div class="sub-metric">{html_mod.escape(subtext)}</div>' if subtext else ""
+    sub_metric_html = f'<div class="sub-metric">{_glue(html_mod.escape(subtext))}</div>' if subtext else ""
     icon_html = f'<span class="card-icon">{get_icon(icon, size=12)}</span> ' if icon else ""
     st.markdown(
         f'<div class="metric-card {html_mod.escape(color_class)}">'
-        f'<span class="label">{icon_html}{html_mod.escape(label)}</span>'
-        f"<h2>{html_mod.escape(value)}</h2>"
+        f'<span class="label">{icon_html}{_own_case(_glue(html_mod.escape(label)))}</span>'
+        f"{_figure(value)}"
         f"{sub_metric_html}"
         f"{tooltip_html}"
         f"</div>",
@@ -856,7 +876,7 @@ def render_info_box(title: str, content: str, color: str = "cyan") -> None:
     st.markdown(
         f'<div class="info-box {html_mod.escape(color)}">'
         f"<h4>{html_mod.escape(title)}</h4>"
-        f"<p>{html_mod.escape(content)}</p>"
+        f"<p>{_glue(html_mod.escape(content))}</p>"
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -1194,7 +1214,7 @@ def build_hero_verdict(
         bucket = "with" if rev >= 0.8 else "against" if rev < 0.55 else None
         bits = []
         if kappa is not None:
-            bits.append(f"price-side κ̂ {kappa:+.4f}/d"
+            bits.append(f"price-side response {kappa:+.4f}/d"
                         + (f" (half-life {hl:.0f}d)" if hl is not None and hl < 2000 else ""))
         bits.append(f"P(price-side reversion) {rev:.0%}")
         bits.append(f"valuation-led forecasts carry {w_led:.0%} of predictive weight")
@@ -1470,7 +1490,7 @@ def render_hero_card(verdict: dict) -> None:
       <span class="hero-chip" style="background:{chip_style[1]};color:{chip_style[0]};">\
 {html_mod.escape(trust["chip"])} &bull; {rec_text}</span>
       <div class="hero-conviction" style="color:{tier_color};">{html_mod.escape(action["label"])}</div>
-      <div class="hero-conviction-sub">{html_mod.escape(action["prose"])}</div>
+      <div class="hero-conviction-sub">{_glue(html_mod.escape(action["prose"]))}</div>
     </div>
   </div>
   <div class="hero-headline">{html_mod.escape(verdict["headline"])}</div>
@@ -1586,7 +1606,7 @@ def _fmt_cell(value, precision: int) -> str:
     Dates render date-only: Tattva is a DAILY system, so a Timestamp's
     ``00:00:00`` time component is noise — never shown.
     """
-    if value is None:
+    if value is None or (isinstance(value, str) and not value.strip()):    # an empty cell says so
         return "—"
     # Date-only for any datetime-like (pd.Timestamp subclasses datetime.date).
     if isinstance(value, (pd.Timestamp, _dt.date)):
@@ -1685,7 +1705,7 @@ def _prettify_header(name: str) -> str:
         else:
             out.append(word[:1].upper() + word[1:])
         # Preserve non-alphanumeric tokens verbatim (Δ, %, etc.)
-        if not word[:1].isalnum():
+        if not word[:1].isalnum() or "α" <= word[:1] <= "ω":
             out[-1] = word
     return " ".join(out)
 
@@ -1831,7 +1851,7 @@ def render_data_table(
             cells.append(f'<th class="lbl">{html_mod.escape(str(idx_header))}</th>')
         for c in cols:
             cls = "num" if c in numeric_cols and c != label_col else "lbl" if c == label_col else "txt"
-            cells.append(f'<th class="{cls}">{html_mod.escape(_header(c))}</th>')
+            cells.append(f'<th class="{cls}">{_own_case(html_mod.escape(_header(c)))}</th>')
         return "".join(cells)
 
     def _value_html(c: str, val) -> str:
@@ -1872,8 +1892,8 @@ def render_data_table(
     _HEADER_H = 33                      # sticky header row, matches the CSS above
     _pad_v = max(0.0, (row_height - 21) / 2)   # 20px line box + 1px row rule
     content_h = _HEADER_H + n_rows * row_height + 4
-    # A longer table stops half-way down a row, so it is plain there are more.
-    iframe_h = content_h if content_h <= max_height else int(_HEADER_H + (max(1, round((max_height - _HEADER_H) / row_height)) - 0.5) * row_height)
+    # A longer table stops half-way down a row, so it is plain there are more; one or two rows over, it is shown whole.
+    iframe_h = content_h if content_h <= max_height + 2 * row_height else int(_HEADER_H + (max(1, round((max_height - _HEADER_H) / row_height)) - 0.5) * row_height)
     _pad_x = "0.5rem" if len(cols) + bool(show_index) > 10 else "0.75rem"     # many columns: a desk shows them all
 
     # The iframe cannot see the app's stylesheet, so the design tokens it needs
@@ -1947,7 +1967,7 @@ def render_warning_box(title: str, content: str) -> None:
             <div class="icon"></div>
             <div>
                 <div class="title">{html_mod.escape(title)}</div>
-                <div class="content">{html_mod.escape(content)}</div>
+                <div class="content">{_glue(html_mod.escape(content))}</div>
             </div>
         </div>
         """,

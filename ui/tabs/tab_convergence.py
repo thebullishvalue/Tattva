@@ -164,6 +164,11 @@ def _render_lean_scatter(cdf: pd.DataFrame) -> None:
     render_chart_panel(fig, "convergence_scatter", units="leans, bullish-positive, −1 … +1")
 
 
+def _stance(word) -> str:
+    """An engine's stance as words: EXTREME_BULLISH → Extreme bullish."""
+    return str(word).replace("_", " ").capitalize()
+
+
 def _render_divergences(window: int) -> None:
     """The divergence events, as a table — the last few sessions' worth. Descriptive only."""
     ev = st.session_state.get("divergence_events")
@@ -182,9 +187,9 @@ def _render_divergences(window: int) -> None:
     shown = (recent if len(recent) else e).head(15)
     tbl = pd.DataFrame({
         "Type": shown["divergence_type"].str.replace("_", " ").str.title(),
-        "Mūla": shown["mula_stance"], "Swayam": shown["swayam_stance"],
+        "Mūla": shown["mula_stance"].map(_stance), "Swayam": shown["swayam_stance"].map(_stance),
         "Severity": shown["severity"].round(2),
-        "Persistent": np.where(shown["persistent"].astype(bool), "yes", ""),
+        "Persistent": np.where(shown["persistent"].astype(bool), "yes", "no"),
         "What happened": shown["description"],
     }, index=shown.index)
     render_table_panel(

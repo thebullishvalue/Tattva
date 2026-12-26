@@ -57,7 +57,7 @@ from ui.components import (
     render_chart_panel,
     render_note,
     )
-from ui.theme import (chart_layout, style_axes,
+from ui.theme import (_zero_unsigned, chart_layout, style_axes,
                       chart_color, chart_rgba)
 
 
@@ -89,11 +89,12 @@ def _render_fwd_tile(horizon: int, val: float | None) -> str:
             f'<span class="analog-fwd-value">—</span>'
             f"</div>"
         )
-    cls = "pos" if val > 0 else "neg"
+    text = _zero_unsigned(f"{val:+.1f}%")
+    cls = "neutral" if text[0] not in "+-" else "pos" if val > 0 else "neg"      # what prints as 0.0% is neither
     return (
         f'<div class="analog-fwd-tile {cls}">'
         f'<span class="analog-fwd-label">+{horizon}D</span>'
-        f'<span class="analog-fwd-value">{val:+.1f}%</span>'
+        f'<span class="analog-fwd-value">{text}</span>'
         f"</div>"
     )
 
@@ -103,6 +104,7 @@ def _render_period_card(period: dict, target: str, hold_horizons: tuple[int, ...
     fvo = period.get("fvo", 0.0)
     stress = period.get("stress", 0.5)
     similarity_pct = period["similarity"] * 100
+    day_txt = f"{pd.Timestamp(period['date']):%d %b %Y}"
     price_val = period["price"]
     tier_cls, chip_tone, badge_label = _classify_state(fvo)
     tone_base, outline = (chip_tone[:-8], True) if chip_tone.endswith("-outline") else (chip_tone, False)
@@ -128,7 +130,7 @@ def _render_period_card(period: dict, target: str, hold_horizons: tuple[int, ...
   <div class="analog-card-head">
     <div class="analog-card-id">
       <div class="analog-eyebrow">Analog · Historical Match</div>
-      <div class="analog-symbol">{html_mod.escape(period['date'])}</div>
+      <div class="analog-symbol">{day_txt}</div>
     </div>
     {badge_html}
   </div>
@@ -238,7 +240,7 @@ def render_precedent_tab(
             with col:
                 render_metric_card(
                     label=f"+{h}D Median Return",
-                    value=f"{s['median']:+.1f}%",
+                    value=_zero_unsigned(f"{s['median']:+.1f}%"),
                     subtext=((f"{s['positive_pct']:.0f}% rose vs {s['base_positive_pct']:.0f}% any window"
                               if np.isfinite(s.get("base_positive_pct", np.nan))
                               else f"{s['positive_pct']:.0f}% rose")

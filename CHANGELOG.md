@@ -9,6 +9,32 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.15.0] — 2026-12-27 — *Clear Sight*
+### Changed
+- **Easier to read, in both appearances.** Text stands at 7:1 or more against what it sits on (it was 4.5:1).
+  Nothing is set under 12px: labels are 12, figures and tables 14, explanations 16. Pages are a little longer
+  for it.
+- **Cards you can see the edge of.** They stand clearly off the page in Slate and in Paper.
+- **Four colours that mean something:** green up, red down, amber caution, blue for the app itself. A
+  direction is never colour alone: the figure carries its sign or arrow as well.
+- **The header is in order at every width.** What it is, its value and its status stand in one band, the facts
+  in a row of cells under it. On a wide desk all of it is one line. The parts used to drop wherever the room
+  ran out.
+- **A chart's head is in order too.** Its words stand at the left and its status in the right corner, and a
+  line of phrases breaks at a dot.
+- **One ring on a list you are using.** A small blue pill stood beside the chosen values: the focus ring of
+  the hidden typing field.
+- **The family skill** has these rules, and a check for each fault found by eye.
+
+### Fixed
+- On a phone, figures stand two to a row, the first across both when the number is odd.
+- A table longer than its panel ends half-way down a row, so it is plain there is more.
+- **The tape can be paused** with its own button. It stopped only under a mouse, so a tablet could never stop
+  it.
+- A long table no longer runs past its own frame.
+
+---
+
 ## [3.14.1] — 2026-12-25 — *Where you left it*
 ### Changed
 - **A refresh keeps the chart window**, as it already kept the appearance. It used to come back at the

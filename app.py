@@ -40,6 +40,7 @@ os.environ.setdefault(
 import json
 import logging
 import sys
+import time
 import warnings
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -88,6 +89,7 @@ from ui.components import (
     render_notice_rail,
     window_cutoff,
 )
+from ui import usage
 from ui.desk import home_link, render_as_issued, target_link, universe_link
 from ui.tabs.tab_mula import render_mula_tab
 from ui.tabs.tab_swayam import render_swayam_tab
@@ -325,7 +327,7 @@ def _record_read(verdict: dict, signal: dict, target: str, prep) -> None:
                               precedent=st.session_state.get("precedent_summary"))
         ledger.record(row, attrs.get("source"))
     except Exception as e:  # noqa: BLE001 - the ledger is a record, not a dependency
-        console.warning(f"Ledger: the Read was not kept ({type(e).__name__}: {e})")
+        usage.event("save", "failed", "Read", once=True, why=f"{type(e).__name__}: {e}")
 
 
 def _compute_hero_verdict(signal: dict, target: str, horizon: int, prep=None) -> dict:
@@ -461,6 +463,7 @@ def _read_address() -> None:
     st.session_state["_address"] = raw
     got = address.parse(raw)
     if got is None:
+        usage.event("source", "skipped", "link", why="no such target")       # never the text asked for
         st.session_state["_landing_notice"] = (
             "No such target", f"The link asks for \u201c{raw[:40]}\u201d, which is not a target "
                               "Tattva knows. Pick one below or in the rail.")
@@ -471,6 +474,7 @@ def _read_address() -> None:
     else:
         ticker, exch = resolve_stock_symbol(name, kind)
         if ticker is None:
+            usage.event("source", "skipped", "link", why="symbol not found or not reachable")
             st.session_state["_landing_notice"] = ("Symbol not found", str(exch))
             return
         base = ticker.rsplit(".", 1)[0] if kind == "india" else name
@@ -511,7 +515,30 @@ def _picked_target() -> None:
             st.session_state.pop(_k, None)
 
 
-def _hidden_pages(render, universe=None) -> None:
+def _opened(title: str, since: float, failed: str = "", **facts) -> None:
+    """A page is on the screen: log it when it is new to this session, and any changed setting."""
+    usage.page(title, since, failed=failed, **facts)
+    usage.view(window=st.session_state.get("tf_selected"), theme=theme_choice())
+
+
+def _source_word(frame) -> str:
+    """How the panel was served, in the log's words."""
+    src = str((frame.attrs or {}).get("source", "live"))
+    return {"cache": "cached", "stale-snapshot": "stale"}.get(src, src)
+
+
+def _panel_event(frame, error, since: float, **facts) -> None:
+    """The universe fetch, in one line: how it was served, how wide, and to which day."""
+    if frame is None:
+        usage.event("source", "failed", "panel", since=since, why=error or "nothing returned", **facts)
+        return
+    last = pd.to_datetime(frame["DATE"], errors="coerce").max() if "DATE" in frame.columns else None
+    usage.event("source", _source_word(frame), "panel", since=since, series=frame.shape[1] - 1,
+                to=f"{last:%d %b %Y}" if last is not None and pd.notna(last) else None,
+                carried=len((frame.attrs or {}).get("stale_backfills") or {}) or None, **facts)
+
+
+def _hidden_pages(render, universe=None, title: str = "Start", failed: str = "") -> None:
     """Register every page, hidden, each drawing ``render`` (the landing page, or a failure).
 
     Universe is the exception: its board needs no run, so it draws ``universe``, or
@@ -524,9 +551,12 @@ def _hidden_pages(render, universe=None) -> None:
     and every link in the rail did nothing until the next run. Registered and hidden, every
     address resolves, the stale links go, and the page the reader was on comes back after Run.
     """
+    since = time.perf_counter()
+
     def page() -> None:
         render()
         _render_footer()
+        _opened(title, since, failed)
 
     def board() -> None:
         if universe is not None:
@@ -535,6 +565,7 @@ def _hidden_pages(render, universe=None) -> None:
             render()
             render_universe_tab(theme_choice())
         _render_footer()
+        _opened("Universe", since)
 
     st.navigation([st.Page(board if path == "universe" else page, title=title, icon=icon, url_path=path, default=(i == 0))
                    for i, (_, title, icon, path) in enumerate(PAGES)], position="hidden").run()
@@ -550,10 +581,11 @@ def _analysis_failed(reason: str, target: str) -> None:
         if st.button("Try again", key="retry_run"):
             st.session_state.pop("_failed_run", None)
             st.rerun()
-    _hidden_pages(page)
+    _hidden_pages(page, title="Analysis", failed="the analysis failed")
 
 
 def main():
+    since = time.perf_counter()
     _live = st.session_state.get("active_target") if st.session_state.get("run_analysis") else None
     st.set_page_config(
         page_title=f"{_live} | TATTVA" if _live else "TATTVA | Cross-Asset Valuation",
@@ -574,6 +606,7 @@ def main():
     capture_library_output()
     route_logging(console, names=("data", "engines", "convergence", "pipeline"))
     console.banner(PRODUCT_NAME, VERSION, "Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record")
+    usage.begin()
 
     # Replay stock-target registration: it mutates module-level config, which
     # survives reruns within a process but is rebuilt on restart. Idempotent.
@@ -647,6 +680,7 @@ def main():
                 with st.spinner("Resolving symbol…"):
                     _ticker, _exch_or_err = resolve_stock_symbol(_raw_symbol, _market)
                 if _ticker is None:
+                    usage.event("source", "skipped", "symbol", once=True, why="not found or not reachable")
                     st.error(_exch_or_err)
                 else:
                     _base = _ticker.rsplit(".", 1)[0] if _market == "india" else _raw_symbol.strip().upper()
@@ -685,12 +719,13 @@ def main():
             if _run_click or _open_now:
                 progress_bar(progress_container, 3, "Fetching Market Data",
                              "yfinance · global macro universe · daily history · usually under a minute")
+                _t0 = time.perf_counter()
                 df, error = fetch_commodity_dataset(*fetch_window())
+                _panel_event(df, error, _t0, by="run" if _run_click else "link")
                 if error or df is None:
                     # The landing page still draws, with the reason on it: this
                     # returned here before, and left the page blank.
                     progress_container.empty()
-                    console.error(f"Market data unavailable: {error}")
                     st.session_state["_landing_notice"] = (
                         "Market data could not be fetched",
                         f"{str(error or 'The source returned nothing.')} "
@@ -781,6 +816,7 @@ def main():
                 help="Clear this session's results and return to the start screen. "
                      "Data fetched within the last hour is reused on the next run.")
             if _do_restart:
+                usage.event("session", "reset", by="Start over")
                 _clear_results()
                 for _k in ("data", "run_analysis"):
                     st.session_state.pop(_k, None)
@@ -793,7 +829,9 @@ def main():
             if _do_refresh:
                 progress_bar(progress_container, 3, "Re-fetching Live Market Data",
                              "yfinance · full universe · bypassing cache · ~30–60s")
+                _t0 = time.perf_counter()
                 _rdf, _rerr = fetch_commodity_dataset(*fetch_window(), force=True)
+                _panel_event(_rdf, _rerr, _t0, by="refresh")
                 _src = ((_rdf.attrs or {}).get("source") if _rdf is not None else None)
                 if _rdf is not None and _src != "stale-snapshot":
                     progress_bar(progress_container, 15, "Live Data Refreshed",
@@ -843,16 +881,19 @@ def main():
             if _lv:
                 _notices.append(_lv)
         except Exception as _e:  # noqa: BLE001 - a health check must not break a page
-            console.warning(f"Ledger: closing-run check skipped ({type(_e).__name__}: {_e})")
+            usage.event("source", "skipped", "closing-run check", once=True, why=f"{type(_e).__name__}: {_e}")
 
     # ─── Prepare this target's panel ───────────────────────────────────────
     try:
         prep = prepare(df, active_target)
     except PrepError as e:
-        log_report(e.report, stage="fail")
-        console.failure(e.title, e.detail)
+        if st.session_state.get("_unprepared") != (active_target, e.detail):      # said once, not on every click
+            st.session_state["_unprepared"] = (active_target, e.detail)
+            log_report(e.report, stage="fail")
+            console.failure(e.title, e.detail)
+            usage.event("run", "failed", target=active_target, why=e.title)
         title, message = e.title, e.user_message
-        _hidden_pages(lambda: render_warning_box(title=title, content=message))
+        _hidden_pages(lambda: render_warning_box(title=title, content=message), title="Analysis", failed=title)
         return
     data = df  # the tape reads the fetched panel
     if prep.report.get("print_mask") == "inferred":
@@ -872,10 +913,11 @@ def main():
                 st.session_state[_bk] = _bv
             _rcache[cache_key] = _rcache.pop(cache_key)  # most-recently-used
             st.session_state["engine_cache"] = cache_key
-            console.success(f"Restored {active_target} from session cache — no recompute")
+            usage.event("run", "cached", target=active_target, held_by="this session")
             st.rerun()
         st.session_state.pop("engine", None)
 
+        _run_t0 = time.perf_counter()
         console.header(f"{PRODUCT_NAME} · Analysis", VERSION)
         console.main_header("Analysis configuration", {
             "Target": active_target,
@@ -894,9 +936,13 @@ def main():
         if _tkr:
             progress_bar(progress_container, 18, "Fetching Target OHLCV", f"yfinance · {_tkr}")
             _start, _end = fetch_window()
+            _t0, _served = time.perf_counter(), {}
             target_ohlcv = fetch_ohlcv(
                 [_tkr], _start, _end,
-                force=bool(st.session_state.pop("_force_ohlcv", False))).get(_tkr)
+                force=bool(st.session_state.pop("_force_ohlcv", False)), said=_served).get(_tkr)
+            usage.event("source", _served["source"], "target bars", since=_t0, target=active_target,
+                        bars=0 if target_ohlcv is None else len(target_ohlcv),
+                        to=f"{target_ohlcv.index[-1]:%d %b %Y}" if target_ohlcv is not None and len(target_ohlcv) else None)
         if target_ohlcv is None or target_ohlcv.empty:
             console.warning(f"No OHLCV for {active_target} ({_tkr}) — Swayam unavailable")
         else:
@@ -912,7 +958,8 @@ def main():
             return
         with results.computing(_rkey):
             bundle = results.get(_rkey)
-            if bundle is not None:
+            _kept = bundle is not None
+            if _kept:
                 console.success(f"{active_target} was already analysed on these prints — no recompute")
             else:
                 try:
@@ -920,9 +967,10 @@ def main():
                         prep, df, ohlcv=target_ohlcv,
                         progress=lambda pct, title, detail="": progress_bar(progress_container, pct, title, detail))
                 except Exception as _run_exc:  # noqa: BLE001 - said on the page, traced in the console
-                    console.error(f"Analysis failed: {type(_run_exc).__name__}: {_run_exc}")
-                    logging.getLogger("pipeline").exception("Analysis failed")
+                    logging.getLogger("pipeline").exception("Analysis failed: %s", type(_run_exc).__name__)
                     console.end_run("FAILED")
+                    usage.event("run", "failed", since=_run_t0, target=active_target,
+                                why=f"{type(_run_exc).__name__}: {_run_exc}")
                     progress_container.empty()
                     st.session_state["_failed_run"] = (_rkey, f"{type(_run_exc).__name__}: {_run_exc}")
                     _analysis_failed(st.session_state["_failed_run"][1], active_target)
@@ -942,6 +990,8 @@ def main():
             "Status": "SUCCESS",
         })
         console.end_run()
+        usage.event("run", "cached" if _kept else "ok", since=_run_t0, target=active_target,
+                    held_by="an earlier run" if _kept else None)
         _rcache = st.session_state.setdefault("results_cache", {})
         _rcache.pop(cache_key, None)
         _rcache[cache_key] = {bk: st.session_state.get(bk) for bk in _BUNDLE_KEYS}
@@ -1014,12 +1064,18 @@ def main():
         )
         render_notice_rail(_notices)
 
+    _broken: dict = st.session_state.setdefault("_broken_page", {})
+    _broken.pop("now", None)
+
     def _safe_render(name, render_fn):
         """Render a page's content; a failure says which page and why."""
         try:
             render_fn()
         except Exception as e:                       # noqa: BLE001 - one page, not the app
-            console.warning(f"{name} page failed: {type(e).__name__}: {e}")
+            if _broken.get("page") != (name, str(e)):        # the place once, not on every click
+                logging.getLogger("pipeline").exception("%s could not be drawn", name)
+            _broken["page"] = (name, str(e))
+            _broken["now"] = f"{type(e).__name__}: {e}"
             render_warning_box(title=f"{name} could not be drawn", content=str(e))
 
     # ─── App shell — one real page per analytical surface (st.navigation).
@@ -1147,6 +1203,7 @@ def main():
     _watch_back(st.session_state["_address"])
 
     _render_footer()
+    _opened(current.title, since, _broken.get("now", ""), target=active_target)
 
 
 if __name__ == "__main__":

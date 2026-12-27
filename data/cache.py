@@ -131,8 +131,8 @@ class Cache:
                     self._memory[key] = (val, ts)
                     self.stale_hits += 1
                 return val
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - an unreadable file is no last-good copy
+                log.warning("Last-good copy unreadable for %s: %s", key[:8], e)
         return None
 
     def put(self, *args: Any, value: Any) -> None:

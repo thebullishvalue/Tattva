@@ -20,6 +20,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from ui import usage
 from ui.components import (render_section_header, render_table_panel,
                            render_note, provisional_note)
 
@@ -126,6 +127,7 @@ def render_data_tab(ts_filtered, ts, active_target):
         st.download_button(
             "Download the record (CSV)", csv_data,
             f"tattva_{active_target}_{pd.Timestamp.now(tz='Asia/Kolkata'):%Y%m%d}.csv", "text/csv",
+            on_click=lambda: usage.event("export", "ok", "record as CSV", target=active_target, rows=len(record)),
         )
 
     render_table_panel(

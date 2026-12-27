@@ -59,6 +59,7 @@ import io
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -67,6 +68,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import requests
+
+from core.logger_config import console
 
 log = logging.getLogger(__name__)
 
@@ -480,6 +483,7 @@ def restore(kind_name: str) -> bool:
     with state.lock:
         if state.restored:
             return True
+        t0 = time.perf_counter()
         try:
             listing = {n: s for n, s in st_.listing(kind_name).items() if _month(n)}
 
@@ -496,7 +500,8 @@ def restore(kind_name: str) -> bool:
                 got = list(pool.map(_get, listing.items()))
         except StoreError as e:
             state.error = str(e)
-            log.error("Archive restore failed (%s): %s", kind_name, e)
+            console.event("source", "failed", f"archive of {kind_name}", took=time.perf_counter() - t0,
+                          once=f"restore-{kind_name}", why=e, instead="carrying on without it")
             return False                          # carry on without it, and save nothing blind
         for name, data, sha in got:
             if data is None:
@@ -508,7 +513,7 @@ def restore(kind_name: str) -> bool:
                 continue
             state.shas[name] = sha
         state.restored, state.error = True, None
-        log.info("Archive restored (%s): %d months from %s.", kind_name, len(state.held), st_.repo)
+        console.event("source", "archive", kind_name, took=time.perf_counter() - t0, months=len(state.held))
         return True
 
 
@@ -653,7 +658,7 @@ def save(kind_name: str, frame: pd.DataFrame, *, background: bool = True, seen=N
                 lost = _keeps(kind, held, merged)
                 if lost:
                     state.refused = f"{kind.name} {m}: {lost}; not written"
-                    log.error("Archive write refused (%s %s): %s.", kind.name, m, lost)
+                    console.event("save", "refused", f"archive of {kind.name}", month=m, why=lost)
                     continue
                 shards[m] = merged
     if not shards:
@@ -685,6 +690,7 @@ def _new_versions(held: pd.DataFrame | None, ours: pd.DataFrame) -> pd.DataFrame
 def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict,
           combine: Callable[[pd.DataFrame, pd.DataFrame], pd.DataFrame] | None = None) -> None:
     combine = combine or kind.combine
+    t0 = time.perf_counter()
     try:
         for m, shard in shards.items():
             name = f"{m}.parquet"
@@ -709,10 +715,11 @@ def _push(st_: GitHubStore, kind: Kind, state: _State, shards: dict,
             with state.lock:
                 state.shas[name], state.held[m] = sha, shard
         state.error, state.saved_at = None, pd.Timestamp.now(tz="UTC")
-        log.info("Archive saved (%s): %s to %s.", kind.name, ", ".join(shards), st_.repo)
+        console.event("save", "ok", f"archive of {kind.name}", took=time.perf_counter() - t0, months=", ".join(shards))
     except StoreError as e:
         state.error = str(e)                      # the next save tries again: those months still differ
-        log.error("Archive save failed (%s): %s", kind.name, e)
+        console.event("save", "failed", f"archive of {kind.name}", took=time.perf_counter() - t0, why=e,
+                      instead="the next save tries again")
 
 
 def wait(timeout: float | None = None) -> None:

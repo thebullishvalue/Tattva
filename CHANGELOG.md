@@ -9,6 +9,21 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.20.0] — 2026-12-28
+### Added
+- **The terminal says what was done with the app**, one line for each thing, always in the same columns: time, session, page, event,
+  result, time taken, facts. A visit, a page opened, a setting changed, a run, a data source, a save, a download and a failure each have
+  theirs, in a fixed set of words. A click that changes nothing adds no line.
+- Every data source says how it was served: live, cached, from the archive or stale, how wide, and to which day.
+- Nothing typed that Tattva did not recognise is written to the log.
+
+### Fixed
+- **A crash says what broke and where.** An analysis that failed left "Analysis failed" and nothing else.
+- The log's clock is India's wherever the app runs. On the hosted app it read 5½ hours behind the pages.
+- Failures that passed in silence have a line, with what the app did instead: an unreadable print record, backtest record, live record or
+  last-good copy, rebuilt closes that could not be read, and a link or symbol that leads nowhere.
+- A page or a target that keeps failing is logged once, not on every click.
+
 ## [3.19.2] — 2026-12-27
 ### Fixed
 - **On a computer in India the panel keeps to UTC days**, as it does on the server. Between midnight and 05:30 IST its own date was a day

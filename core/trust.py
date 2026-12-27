@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from core.config import asset_class
+from core.logger_config import console
 
 RECORD_PATH = Path(__file__).resolve().parent.parent / "data" / "priors" / "call_record.json"
 
@@ -50,7 +51,8 @@ def _load(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        console.event("source", "failed", "backtest record", why=type(e).__name__, instead="no reading is backed by it")
         return {}
 
 
@@ -113,5 +115,7 @@ def live_confirmation(target: str, side: str, asof=None) -> dict | None:
     try:
         from pipeline.livecheck import confirmation
         return confirmation(asset_class(target), side, asof)
-    except Exception:  # noqa: BLE001 - no live record means no confirmation, never a licence
+    except Exception as e:  # noqa: BLE001 - no live record means no confirmation, never a licence
+        console.event("source", "failed", "live record", once="live-record", why=f"{type(e).__name__}: {e}",
+                      instead="no confirmation given")
         return None

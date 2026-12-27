@@ -50,6 +50,7 @@ from core.config import (
     INDEX_TARGETS_MAP,
     CATALOGUE_TARGETS,
 )
+from core.logger_config import console
 from data.cache import ohlcv_cache, macro_cache
 from data.circuit_breaker import (
     yfinance_circuit,
@@ -143,7 +144,9 @@ def unpack_mask(packed: dict | None, index) -> pd.DataFrame | None:
         bits = np.unpackbits(np.frombuffer(packed["bits"], dtype=np.uint8))[: rows * cols]
         return pd.DataFrame(bits.reshape(rows, cols).astype(bool), index=index,
                             columns=list(packed["columns"]))
-    except Exception:  # noqa: BLE001 - a malformed mask means "infer instead"
+    except Exception as e:  # noqa: BLE001 - a malformed mask means "infer instead"
+        console.event("source", "skipped", "print record", once="print-mask", why=type(e).__name__,
+                      instead="fresh prints inferred")
         return None
 
 
@@ -197,6 +200,7 @@ def fetch_ohlcv(
     start_date: pd.Timestamp | str,
     end_date: pd.Timestamp | str,
     force: bool = False,
+    said: dict | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Batch-download OHLCV for a set of yfinance symbols → ``{symbol: frame}``.
 
@@ -204,8 +208,11 @@ def fetch_ohlcv(
     macro batch does not carry, and single free-form stock prices. ``force``
     skips the fresh-cache read for this call only (a user Refresh); the result
     is still cached, and a failed live pull still falls back to the last-good
-    snapshot.
+    snapshot. ``said``, when given, receives how it was served under
+    ``"source"``: live, cached, stale or failed.
     """
+    said = {} if said is None else said
+    said["source"] = "live"
     symbols = [s for s in symbols if s]
     if not symbols:
         return {}
@@ -214,6 +221,7 @@ def fetch_ohlcv(
     if not force:
         cached = ohlcv_cache.get(sym_key, start_yf, end_yf)
         if cached is not None:
+            said["source"] = "cached"
             return cached
 
     try:
@@ -224,9 +232,11 @@ def fetch_ohlcv(
         # An answer, not an outage: yfinance has nothing for these symbols.
         log.info("yfinance has no data for %s: %s", list(sym_key)[:5], e)
         stale = ohlcv_cache.get_stale(sym_key, start_yf, end_yf)
+        said["source"] = "stale" if stale is not None else "failed"
         return stale if stale is not None else {}
     except CircuitBreakerError as e:
         stale = ohlcv_cache.get_stale(sym_key, start_yf, end_yf)
+        said["source"] = "stale" if stale is not None else "failed"
         if stale is not None:
             log.warning("yfinance circuit open, serving stale OHLCV")
             return stale
@@ -235,6 +245,7 @@ def fetch_ohlcv(
     except Exception as e:
         log.error("yfinance batch download failed: %s", e)
         stale = ohlcv_cache.get_stale(sym_key, start_yf, end_yf)
+        said["source"] = "stale" if stale is not None else "failed"
         return stale if stale is not None else {}
 
     result = _parse_ohlcv_batch(raw, symbols)
@@ -262,6 +273,8 @@ def fetch_ohlcv(
 
     if result:
         ohlcv_cache.put(sym_key, start_yf, end_yf, value=result)
+    else:
+        said["source"] = "failed"
     return result
 
 
@@ -1135,7 +1148,9 @@ def _stored_fills() -> pd.DataFrame | None:
     try:
         from data import store
         return store.archived("hourly") if store.store() is not None else None
-    except Exception:  # noqa: BLE001 - a fill is an addition, never a reason to fail the panel
+    except Exception as e:  # noqa: BLE001 - a fill is an addition, never a reason to fail the panel
+        console.event("source", "skipped", "rebuilt closes", once="fills", why=f"{type(e).__name__}: {e}",
+                      instead="the panel without them")
         return None
 
 

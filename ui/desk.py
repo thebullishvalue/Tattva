@@ -18,9 +18,9 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from core.logger_config import console
 from data import store as data_store
 from pipeline import desk, ledger
+from ui import usage
 from ui.components import (panel, render_kpi_strip, render_note, render_section_header,
                            render_table_panel)
 
@@ -118,7 +118,7 @@ def render_desk(theme: str = "Paper", key: str = "desk") -> bool:
             return False
         b = desk.board(data_store.archived("reads"))
     except Exception as e:  # noqa: BLE001 - the page stands without its board
-        console.warning(f"Desk: the ledger could not be read ({type(e).__name__}: {e})")
+        usage.event("source", "failed", "ledger", once=True, why=f"{type(e).__name__}: {e}", instead="no board")
         return False
     if b.empty:
         return False

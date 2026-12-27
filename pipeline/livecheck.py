@@ -277,7 +277,7 @@ def confirmation(cls: str, side: str, asof=None, kept=None, prints=None, record=
         return None
     horizon, lag = int(record.get("horizon") or 10), int(record.get("lag") or 0)
     when = pd.Timestamp(asof).tz_localize(None).normalize() if asof is not None \
-        else pd.Timestamp.now().normalize()
+        else pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
     calls = live_calls(kept, prints, horizon, lag, through=when - pd.Timedelta(days=SETTLED_DAYS))
     if len(calls):
         calls = calls[(calls["class"] == cls) & (calls["side"] == side)]

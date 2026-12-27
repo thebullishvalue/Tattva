@@ -9,6 +9,12 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.19.2] — 2026-12-27
+### Fixed
+- **On a computer in India the panel keeps to UTC days**, as it does on the server. Between midnight and 05:30 IST its own date was a day
+  ahead of New York's session, which was then taken for a finished one while it still traded. The hosted app was right already.
+- Diagnostics says how long ago the last fetch and failure were on any computer. In India it read 330 minutes too many.
+
 ## [3.19.1] — 2026-12-27
 ### Fixed
 - **Wide tables**: a text column that starts past the edge of the frame runs on one line. Wrapped, it made every row tall for words nobody

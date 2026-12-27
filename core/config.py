@@ -12,7 +12,7 @@ asset class's default (`CLASS_CONFIG_DEFAULTS`) plus the few values in
 
 # Single source of truth for the app version — ui/theme.py imports these (do not
 # redefine elsewhere; past drift between config and theme is why this is centralized).
-VERSION = "3.19.1"
+VERSION = "3.19.2"
 #: The first version whose valuations equal today's. Raise it to VERSION with any
 #: change that moves a published valuation: a board never shows a change between
 #: two Reads valued differently (``pipeline.desk``).
@@ -81,7 +81,14 @@ EPOCH = "2015-01-01"
 def fetch_window(today=None):
     """``(EPOCH, today)`` — the one window every fetch uses."""
     import pandas as _pd
-    return _pd.Timestamp(EPOCH), (_pd.Timestamp.today() if today is None else _pd.Timestamp(today))
+    return _pd.Timestamp(EPOCH), (utc_now() if today is None else _pd.Timestamp(today))
+
+
+def utc_now():
+    """Now, as a naive UTC time. The panel's days are UTC days, whatever zone the machine keeps: on a computer in
+    India it is tomorrow already while New York still trades, and that session would pass for a finished one."""
+    import pandas as _pd
+    return _pd.Timestamp.now(tz="UTC").tz_localize(None)
 
 
 

@@ -21,6 +21,8 @@ on a fair value that tracks price, so they were green on every target.
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -221,7 +223,7 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
             color_cls = "danger"
         last_fetch = s["last_fetch_time"]
         if last_fetch:
-            mins = (pd.Timestamp.now().timestamp() - last_fetch) / 60.0
+            mins = (time.time() - last_fetch) / 60.0
             sub = f"{s['disk_entries']} disk · last fetch {mins:.0f}m ago"
         else:
             sub = f"{s['disk_entries']} disk · no fetch this run"
@@ -254,7 +256,7 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
             label_val = "OPEN"
         last_fail = st_dict["last_failure"]
         if last_fail:
-            mins = (pd.Timestamp.now().timestamp() - last_fail) / 60.0
+            mins = (time.time() - last_fail) / 60.0
             sub = f"{st_dict['failure_count']} fails · last {mins:.0f}m ago"
         else:
             sub = f"{st_dict['success_count']} successful calls"

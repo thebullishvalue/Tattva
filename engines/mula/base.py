@@ -67,6 +67,7 @@ from core.config import (
     DDM_LONG_RUN_VAR,
     FORECAST_HORIZON,
     LOOKBACK_WINDOWS,
+    utc_now,
 )
 from core.semantics import VALUATION_STATES, claim_direction, valuation_state
 
@@ -201,7 +202,7 @@ class MulaEngine:
         """
         # "Now", for deciding whether the newest row is still forming. Passed
         # in so a fit is a function of its arguments; None means the wall clock.
-        self._today = pd.Timestamp.today() if today is None else pd.Timestamp(today)
+        self._today = utc_now() if today is None else pd.Timestamp(today)
         if config is not None:
             self.burn_in = int(getattr(config, "fvo_burn_in", self.burn_in))
             self.min_prints = int(getattr(config, "fvo_min_prints", self.min_prints))

@@ -7,14 +7,14 @@ notices the page shell renders under the command bar.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 
 import numpy as np
 import pandas as pd
 
 from pipeline.prep import own_prints
 from core.config import (ALL_TARGETS, GLOBAL_MACRO_MAP, INDEX_TARGETS_MAP, MACRO_SYMBOLS_YF,
-                         SESSION_FRESH_FLOOR, STALENESS_DAYS)
+                         SESSION_FRESH_FLOOR, STALENESS_DAYS, utc_now)
 from core.logger_config import console
 from data.calendars import is_session, session_mask, trading_days_behind
 from data.fetcher import GLITCH_RECENT, GLITCH_SIGMAS, REVISION_SESSIONS
@@ -43,7 +43,7 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
 
     ``status`` is ``{"as_of", "behind", "label", "tone"}``. Freshness is counted
     in trading days on the target's own exchange calendar; "today" is the
-    earlier of UTC and machine-local so a time-zone skew never overstates it.
+    UTC day, as the panel's days are.
     """
     _notices: list[dict] = []
 
@@ -53,7 +53,7 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
     _COL = {**_COLUMN_TICKERS, **ALL_TARGETS}
     _tgt_ticker = ALL_TARGETS.get(target)
     if today is None:
-        today = min(datetime.now(timezone.utc).date(), datetime.now().date())
+        today = utc_now().date()
     _fresh = {"as_of": None, "behind": None, "label": "", "tone": "neutral"}
     if DATE_COL in df.columns:
         try:

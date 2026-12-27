@@ -9,6 +9,15 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.19.0] — 2026-12-27
+### Changed
+- **The page list, after Samhita's.** A page's row is as wide as the fields and buttons under it; it stood 8px in from both sides.
+  The open page has a blue icon and a blue, heavier name on a soft ground, and no bar at its edge. "Engines" and "System" stand
+  in line with "Instrument".
+- At laptop height a row is 32px tall, not 28, and the menu is only 4px longer: the space between the rows went into them.
+### Fixed
+- On Paper the line under the page list can be seen. It was drawn in the dark theme's colour.
+
 ## [3.18.0] — 2026-12-27
 ### Fixed
 - **A finger passing over a chart scrolls the page.** It zoomed the chart instead, and the page stood still. A tap shows the

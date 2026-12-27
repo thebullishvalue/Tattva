@@ -9,6 +9,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.17.2] — 2026-12-27 — *The two lines, shorter*
+### Changed
+- The start page has its two lines back, in fewer words: Run Analysis or one of three targets, and the link
+  to Universe, which is the only visible way to the board before a run.
+
+---
+
 ## [3.17.1] — 2026-12-27 — *A quieter start page*
 ### Removed
 - The start page's two lines under the opening statement: the prompt with its five target links, and the link

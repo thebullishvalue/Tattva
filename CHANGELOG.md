@@ -9,6 +9,18 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.18.0] — 2026-12-27
+### Fixed
+- **A finger passing over a chart scrolls the page.** It zoomed the chart instead, and the page stood still. A tap shows the
+  figures until the next touch. To move a chart by finger, press Zoom or Pan in its toolbar; press it again to scroll the page.
+  A mouse works as before.
+- **An iPhone or iPad no longer enlarges the page when a field is touched.** Safari does so for type under 16px, so under a
+  finger every field is 16px. A computer keeps 14px.
+- A chart's window, or Paper and Slate, tapped again stays chosen. None was marked.
+- **The menu under a finger:** its close button works at the first tap, the button that opens it is a full finger wide and stands
+  on a bar of its own, and on a small tablet held upright the menu closes once a page is chosen.
+- On a tablet a message's title stands over its words, not beside them.
+
 ## [3.17.3] — 2026-12-27
 ### Fixed
 - **Turning an iPad in Chrome.** The page could keep the width and height of the way it was held, with the rest of the

@@ -402,13 +402,15 @@ def render_window_control(key: str = "window") -> None:
     choice = st.session_state["tf_selected"]
     wkey = f"tf_{key}"
 
+    st.session_state[wkey] = choice      # the lit segment pressed again gives None: it stays lit (no default: Streamlit then warns)
+
     def _sync() -> None:
         picked = st.session_state.get(wkey)
         if picked is not None:
             st.session_state["tf_selected"] = picked
 
     picked = st.segmented_control(
-        "Window", options, key=wkey, default=choice, label_visibility="collapsed", on_change=_sync,
+        "Window", options, key=wkey, label_visibility="collapsed", on_change=_sync,
         help="Chart window. Applies to every plot on this page; the engines "
              "always fit on the full history.",
     )

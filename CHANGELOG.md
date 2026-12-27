@@ -9,6 +9,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.15.2] — 2026-12-27
+### Fixed
+- An error or a warning has no coloured edge, like the other messages. Four kinds had kept theirs.
+- **Charts group figures as the page does.** A scale or a hover reads 1,30,000, not 130,000.
+- A chosen item in a list shows its whole name where there is room, and a message stands level in its box.
+- **The family skill** has what Samhita's pass taught.
+
 ## [3.15.1] — 2026-12-27 — *A second look*
 ### Changed
 - Convergence reads its stances in words ("Extreme bullish", not EXTREME_BULLISH), and yes or no.

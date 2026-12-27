@@ -9,6 +9,19 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.19.1] — 2026-12-27
+### Fixed
+- **Wide tables**: a text column that starts past the edge of the frame runs on one line. Wrapped, it made every row tall for words nobody
+  could see yet.
+- **A date or a figure is not split at the end of a line.** "to 29 / Dec" and "₹2.72 / L" were. Now the whole of it moves down.
+- A list in the cards of the start screen breaks after its dot. A line could begin with one.
+- System shows the state of its one data source at the full width of the page; it stopped 16px short.
+- Hovers over a chart of points or bars name one mark at a time. The divergence chart's was headed by a bare "−0.445".
+- Divergence types and the text of notes read as words, with Mūla in its own spelling. A search for "(" or "+" no longer fails.
+- The upload box is as tall as its words, which had run out of it.
+
+---
+
 ## [3.19.0] — 2026-12-27
 ### Changed
 - **The page list, after Samhita's.** A page's row is as wide as the fields and buttons under it; it stood 8px in from both sides.

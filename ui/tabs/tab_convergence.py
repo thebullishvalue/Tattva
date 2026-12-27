@@ -156,10 +156,12 @@ def _render_lean_scatter(cdf: pd.DataFrame) -> None:
         fig.add_trace(go.Scatter(
             x=[x[-1]], y=[y[-1]], mode="markers", name="Latest",
             marker=dict(size=11, color=chart_color("accent"), line=dict(width=1.5, color=panel_bg())),
-            hovertemplate="Latest · Mūla %{x:+.2f} · Swayam %{y:+.2f}<extra></extra>"))
+            customdata=[f"{cdf.index[-1]:%d %b %Y}"],
+            hovertemplate="Latest · Mūla %{x:+.2f} · Swayam %{y:+.2f}<br>%{customdata}<extra></extra>"))
     fig.add_hline(y=0, line_color=grid_rgba(0.10), line_width=0.6)
     fig.add_vline(x=0, line_color=grid_rgba(0.10), line_width=0.6)
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM))
+    fig.update_layout(hovermode="closest")      # one point at a time: unified, its heading was a bare "−0.445"
     style_axes(fig, x_title="Mūla lean (bullish +)", y_title="Swayam lean (bullish +)")
     render_chart_panel(fig, "convergence_scatter", units="leans, bullish-positive, −1 … +1")
 
@@ -186,7 +188,7 @@ def _render_divergences(window: int) -> None:
     recent = e[e.index >= start] if start is not None else e.iloc[:0]
     shown = (recent if len(recent) else e).head(15)
     tbl = pd.DataFrame({
-        "Type": shown["divergence_type"].str.replace("_", " ").str.title(),
+        "Type": shown["divergence_type"].str.replace("_", " ").str.title().str.replace("Mula", "Mūla"),
         "Mūla": shown["mula_stance"].map(_stance), "Swayam": shown["swayam_stance"].map(_stance),
         "Severity": shown["severity"].round(2),
         "Persistent": np.where(shown["persistent"].astype(bool), "yes", "no"),

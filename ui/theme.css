@@ -3544,3 +3544,5 @@ html, body, .stApp :is(button, a, label, input, summary, [role="button"], [role=
 @media (max-width: 1100px) { .notice { grid-template-columns: minmax(0, 1fr); gap: var(--s1); } }
 /* What a file box takes was cut in a narrow column ("XLSX, XLS…"). */
 [data-testid="stFileUploaderDropzoneInstructions"] :is(span, small, div) { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
+/* Streamlit fixes the box at one height, so five wrapped lines ran out of it above and below. */
+[data-testid="stFileUploaderDropzone"] { height: auto !important; min-height: 68px; }

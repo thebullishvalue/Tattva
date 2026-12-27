@@ -114,7 +114,7 @@ def render_data_tab(ts_filtered, ts, active_target):
             view[col] = view[col].round(4 if col in ("κ (price-side)",) else 2)
     if search_term:
         mask = view.astype(str).apply(
-            lambda c: c.str.contains(search_term, case=False, na=False)).any(axis=1)
+            lambda c: c.str.contains(search_term, case=False, na=False, regex=False)).any(axis=1)
         view = view[mask]
 
     # HTML tables render every row into the DOM, so the screen is capped; the

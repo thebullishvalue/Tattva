@@ -41,11 +41,6 @@ def home_link(theme: str = "Paper") -> str:
     return "./" + ("?theme=slate" if theme == "Slate" else "")
 
 
-def universe_link(theme: str = "Paper") -> str:
-    """The board's address, keeping the appearance. It opens without a run."""
-    return "./universe" + ("?theme=slate" if theme == "Slate" else "")
-
-
 def _num(v, spec: str) -> str:
     return format(v, spec) if v is not None and np.isfinite(v) else "—"
 

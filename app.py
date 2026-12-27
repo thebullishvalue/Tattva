@@ -44,7 +44,6 @@ import warnings
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-import html
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -89,7 +88,7 @@ from ui.components import (
     render_notice_rail,
     window_cutoff,
 )
-from ui.desk import home_link, render_as_issued, target_link, universe_link
+from ui.desk import home_link, render_as_issued
 from ui.tabs.tab_mula import render_mula_tab
 from ui.tabs.tab_swayam import render_swayam_tab
 from ui.tabs.tab_diagnostics import render_diagnostics_tab
@@ -236,19 +235,11 @@ def _render_landing_page() -> None:
     """Cold start: the claim, then Engines, Inputs & Scope and Run Outputs (Arthagati's three)."""
     from core.config import TARGET_CATEGORIES, CATALOGUE_TARGETS
 
-    _quick = " · ".join(f'<a href="{target_link(t, theme_choice())}" target="_self">{html.escape(t)}</a>'
-                        for t in ("Gold", "USD/INR", "Bitcoin", "Nifty 50", "S&P 500"))
-    # One link, not the board: Universe holds it, and opens without a run.
-    _all = (f'<br><a href="{universe_link(theme_choice())}" target="_self">See where all '
-            f'{len(CATALOGUE_TARGETS)} targets stood at the last close</a>'
-            if data_store.store() is not None else "")
     st.markdown(
-        f"""<div class="lede">
+        """<div class="lede">
   <div class="lede-claim">One engine values the instrument against the world, a second
     reads its own price from a bank of views, and Tattva says where it stands — cheap, fair
     or rich — and issues a call only where that call's own record supports one.</div>
-  <div class="lede-cta">Pick a target in the rail and <strong>Run Analysis</strong>,
-    or open {_quick}{_all}</div>
 </div>""",
         unsafe_allow_html=True,
     )

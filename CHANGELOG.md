@@ -9,6 +9,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.17.1] — 2026-12-27 — *A quieter start page*
+### Removed
+- The start page's two lines under the opening statement: the prompt with its five target links, and the link
+  to Universe. The rail starts a run, and Universe still opens at `/universe` without one.
+
+---
+
 ## [3.17.0] — 2026-12-27 — *Two targets fewer*
 ### Removed
 - **Jeera and Nifty 50 - PE, entirely**, and the Google Sheet reader that only they used (`data/sheets.py`).

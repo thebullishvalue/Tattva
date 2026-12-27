@@ -89,7 +89,7 @@ from ui.components import (
     render_notice_rail,
     window_cutoff,
 )
-from ui.desk import render_as_issued, render_desk, target_link
+from ui.desk import home_link, render_as_issued, target_link, universe_link
 from ui.tabs.tab_mula import render_mula_tab
 from ui.tabs.tab_swayam import render_swayam_tab
 from ui.tabs.tab_diagnostics import render_diagnostics_tab
@@ -137,9 +137,6 @@ _RESULTS_CACHE_MAX = 6
 #: Refresh clear.
 _SESSION_RESULT_KEYS = _BUNDLE_KEYS + (
     "engine_cache", "results_cache", "_analog_skill_cache",
-    # The scan is keyed on the panel fingerprint, which leaves out the newest
-    # row: a Refresh that moved only that row left the old scan on the page.
-    "universe_scan",
 )
 
 def _clear_results() -> None:
@@ -241,19 +238,20 @@ def _render_landing_page() -> None:
 
     _quick = " · ".join(f'<a href="{target_link(t, theme_choice())}" target="_self">{html.escape(t)}</a>'
                         for t in ("Gold", "USD/INR", "Bitcoin", "Nifty 50", "S&P 500"))
+    # One link, not the board: Universe holds it, and opens without a run.
+    _all = (f'<br><a href="{universe_link(theme_choice())}" target="_self">See where all '
+            f'{len(CATALOGUE_TARGETS)} targets stood at the last close</a>'
+            if data_store.store() is not None else "")
     st.markdown(
         f"""<div class="lede">
   <div class="lede-claim">One engine values the instrument against the world, a second
     reads its own price from a bank of views, and Tattva says where it stands — cheap, fair
     or rich — and issues a call only where that call's own record supports one.</div>
   <div class="lede-cta">Pick a target in the rail and <strong>Run Analysis</strong>,
-    or open {_quick}</div>
+    or open {_quick}{_all}</div>
 </div>""",
         unsafe_allow_html=True,
     )
-
-    # Filled last, so a slow store never holds the rest of the page.
-    desk_slot = st.container()
 
     render_section_header(
         "Engines",
@@ -290,8 +288,6 @@ def _render_landing_page() -> None:
         icon="target",
     )
     render_outcome_grid(_OUTPUTS)
-    with desk_slot:
-        render_desk(theme=theme_choice())
 
 
 _swayam_asof = swayam_asof
@@ -415,11 +411,11 @@ def _render_footer() -> None:
 #: registers its pages on every run, hidden before a run, so the same addresses always resolve.
 PAGES = (
     ("", "Overview", ":material/dashboard:", "overview"),
+    ("", "Universe", ":material/grid_view:", "universe"),
     ("Engines", "Convergence", ":material/merge_type:", "convergence"),
     ("Engines", "Mūla", ":material/monitoring:", "mula"),
     ("Engines", "Swayam", ":material/hub:", "swayam"),
     ("Engines", "Precedent", ":material/history:", "precedent"),
-    ("Engines", "Universe", ":material/grid_view:", "universe"),
     ("System", "System", ":material/monitor_heart:", "system"),
     ("System", "Data", ":material/table_chart:", "data"),
 )
@@ -455,15 +451,12 @@ def _watch_back(target: str) -> None:
 
 
 def _read_address() -> None:
-    """Take the target and the appearance from the URL, when the reader changed it.
+    """Take the target from the URL, when the reader changed it.
 
     The app writes the same parameters (:func:`_write_address`), so a value
     equal to the one it wrote last is its own echo. Any other is a link, a
     reload, a bookmark or the Back button, and opens that target.
     """
-    if "theme" in st.query_params and _THEME_CHOICE not in st.session_state:
-        st.session_state[_THEME_CHOICE] = ("Slate" if str(st.query_params["theme"]).lower() == "slate"
-                                           else "Paper")
     raw = st.query_params.get("target")
     if not raw or raw == st.session_state.get("_address"):
         return
@@ -520,8 +513,11 @@ def _picked_target() -> None:
             st.session_state.pop(_k, None)
 
 
-def _hidden_pages(render) -> None:
+def _hidden_pages(render, universe=None) -> None:
     """Register every page, hidden, each drawing ``render`` (the landing page, or a failure).
+
+    Universe is the exception: its board needs no run, so it draws ``universe``, or
+    ``render`` and then the board, and a failure never takes the board away.
 
     Before a run there is nothing for the pages to show, and the app used to return before
     registering them at all. A session that starts on a page's address, or restarts under an
@@ -534,7 +530,15 @@ def _hidden_pages(render) -> None:
         render()
         _render_footer()
 
-    st.navigation([st.Page(page, title=title, icon=icon, url_path=path, default=(i == 0))
+    def board() -> None:
+        if universe is not None:
+            universe()
+        else:
+            render()
+            render_universe_tab(theme_choice())
+        _render_footer()
+
+    st.navigation([st.Page(board if path == "universe" else page, title=title, icon=icon, url_path=path, default=(i == 0))
                    for i, (_, title, icon, path) in enumerate(PAGES)], position="hidden").run()
 
 
@@ -558,6 +562,11 @@ def main():
         page_icon="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzNENkZFOCIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTggMTRsMy01IDIgMyAzLTQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzNENkZFOCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=",
         layout="wide", initial_sidebar_state="auto",   # open beside the page, closed over it on a phone
     )
+    # The appearance a link asks for, taken before the page is coloured: read later, a
+    # link that ran nothing (the start page, Universe) drew in the default instead.
+    if "theme" in st.query_params and _THEME_CHOICE not in st.session_state:
+        st.session_state[_THEME_CHOICE] = ("Slate" if str(st.query_params["theme"]).lower() == "slate"
+                                           else "Paper")
     # Resolve the theme before anything is styled, from the durable choice, so
     # CSS, charts and tables agree on one value for the whole run.
     st.session_state["theme"] = "light" if theme_choice() == "Paper" else "dark"
@@ -674,7 +683,8 @@ def main():
                 df = st.session_state["data"]
         elif not has_data:
             # Initial load: one target-agnostic fetch of the whole universe.
-            if st.button("Run Analysis", type="primary", width="stretch") or _open_now:
+            _run_click = st.button("Run Analysis", type="primary", width="stretch")
+            if _run_click or _open_now:
                 progress_bar(progress_container, 3, "Fetching Market Data",
                              "yfinance · global macro universe · daily history · usually under a minute")
                 df, error = fetch_commodity_dataset(*fetch_window())
@@ -695,6 +705,9 @@ def main():
                 st.session_state["data"] = df
                 st.session_state["active_target"] = selected_commodity
                 st.session_state["run_analysis"] = True
+                # Run pressed beside the board asks for the target's Read, not the board again.
+                st.session_state["_to_overview"] = bool(
+                    _run_click and st.session_state.get("_on_board"))
                 st.rerun()
         else:
             df = st.session_state["data"]
@@ -723,7 +736,7 @@ def main():
 
         _said = st.session_state.pop("_landing_notice", None)
 
-        def _cold_start() -> None:
+        def _said_first() -> None:
             _render_header()
             if _said:
                 render_warning_box(title=_said[0], content=_said[1])
@@ -736,9 +749,20 @@ def main():
                              "except the cached frames. Run the analysis again to rebuild "
                              "them."),
                 )
+
+        def _cold_start() -> None:
+            st.session_state["_on_board"] = False
+            _said_first()
             _render_landing_page()
 
-        _hidden_pages(_cold_start)
+        def _cold_universe() -> None:
+            st.session_state["_on_board"] = True
+            _said_first()
+            render_universe_tab(theme_choice())
+            st.markdown(f'<div class="lede-cta"><a href="{home_link(theme_choice())}" target="_self">'
+                        "Back to the start page</a></div>", unsafe_allow_html=True)
+
+        _hidden_pages(_cold_start, universe=_cold_universe)
         return
 
     active_target = st.session_state.get("active_target", "")
@@ -1098,7 +1122,7 @@ def main():
 
     def _page_universe() -> None:
         _top_bar()
-        _safe_render("Universe", lambda: render_universe_tab(df, active_target, theme_choice()))
+        _safe_render("Universe", lambda: render_universe_tab(theme_choice()))
 
     def _page_system() -> None:
         _top_bar()
@@ -1118,6 +1142,8 @@ def main():
             st.Page(render_page[title], title=title, icon=icon, url_path=path, default=(i == 0)))
     st.session_state.pop("_pending_notices", None)     # shown on this render
     current = st.navigation(pages, position="sidebar")
+    if st.session_state.pop("_to_overview", False) and current.url_path == "universe":
+        st.switch_page(pages[""][0])
     _write_address(active_target, current.url_path)
     current.run()
     _watch_back(st.session_state["_address"])

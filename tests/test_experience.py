@@ -188,3 +188,28 @@ def test_the_tape_reads_prints_not_carried_rows(monkeypatch):
     monkeypatch.setattr(components.st, "html", lambda text, **kw: drawn.append(text), raising=False)
     components.render_ticker(df, ("SPY",))
     assert "2.00%" in "".join(drawn) and "0.00%" not in "".join(drawn).replace("2.00%", "")
+
+
+# ── Universe ───────────────────────────────────────────────────────────────
+
+def test_universe_stands_under_overview():
+    import ast
+    import os
+    with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "app.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    pages = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                 and getattr(n.targets[0], "id", "") == "PAGES")
+    assert [(group, title) for group, title, *_ in pages[:2]] == [("", "Overview"), ("", "Universe")]
+
+
+@pytest.mark.parametrize("connected, error, says", [
+    (False, None, "none connected"), (True, "HTTP 500", "could not be read"), (True, None, "not kept a Read yet")])
+def test_a_missing_board_says_why(monkeypatch, connected, error, says):
+    from ui.tabs import tab_universe
+    monkeypatch.setattr(tab_universe, "render_desk", lambda **kw: False)
+    monkeypatch.setattr(tab_universe.data_store, "store", lambda: object() if connected else None)
+    monkeypatch.setattr(tab_universe.data_store, "status", lambda: {"error": error})
+    drawn = []
+    monkeypatch.setattr(tab_universe, "render_empty_state", lambda title, body, **kw: drawn.append(body))
+    tab_universe.render_universe_tab()
+    assert len(drawn) == 1 and says in drawn[0]

@@ -52,17 +52,6 @@ def test_prepare_refuses_missing_target(registered):
         prepare(_frame().drop(columns=[TARGET]), TARGET)
 
 
-def test_scan_reports_each_target_and_survives_a_bad_one(registered, monkeypatch):
-    from pipeline.scan import scan
-    df = _frame()
-    res = scan(df, [TARGET, "No Such Target"], today=pd.Timestamp("2030-01-01"))
-    assert list(res["target"]) == [TARGET, "No Such Target"]
-    good, bad = res.iloc[0], res.iloc[1]
-    assert np.isfinite(good["fvo"]) and good["state"] and pd.isna(good["error"])
-    assert good["claims"] >= 0 and not good["licensed"]      # a synthetic target has no class record
-    assert isinstance(bad["error"], str) and pd.isna(bad["fvo"])
-
-
 def test_total_return_is_built_forward_and_never_rewrites_the_past():
     from data.fetcher import total_return_index
     idx = pd.bdate_range("2024-01-01", periods=6)
@@ -116,4 +105,4 @@ def test_a_refresh_clears_everything_a_page_shows_from_the_old_prices():
     keys = next(n.value for n in tree.body if isinstance(n, ast.Assign)
                 and getattr(n.targets[0], "id", "") == "_SESSION_RESULT_KEYS")
     named = {n.value for n in ast.walk(keys) if isinstance(n, ast.Constant)}
-    assert {"engine_cache", "results_cache", "universe_scan"} <= named
+    assert {"engine_cache", "results_cache"} <= named

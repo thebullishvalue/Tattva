@@ -9,6 +9,25 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.16.0] — 2026-12-27 — *One home for the board*
+### Changed
+- **The Last Close stands on Universe only.** The start page has one link to it, and is the family's
+  three segments again.
+- **Universe opens without a run**, from that link or at `/universe`. Pressing Run Analysis there opens the
+  target's Overview. When a target cannot be analysed, the board stays, under the reason.
+- Universe stands second in the rail, under Overview.
+
+### Fixed
+- A link that asks for Slate opens in Slate on the start page and on Universe. It opened in Paper until
+  something else redrew the page.
+
+### Removed
+- **The catalogue scan** ("On Today's Prices", `pipeline/scan.py`). It took minutes; a name on the board
+  opens that target on today's prices. A target's own hit rate, gap half-life and reversion odds are on its
+  own pages.
+
+---
+
 ## [3.15.2] — 2026-12-27
 ### Fixed
 - An error or a warning has no coloured edge, like the other messages. Four kinds had kept theirs.

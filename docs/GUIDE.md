@@ -90,16 +90,15 @@ estimators' origin does not move from day to day.
 
 ## Reading the Pages
 
-- **The landing page** — every catalogue target's Read at the last close, as
-  the nightly run issued it, cheapest first, with what changed since the close
-  before. Each name opens that target. A change is stated only between versions
-  that value a target the same way (`core.config.VALUATION_SINCE`); otherwise
-  the row says the engine was updated. It needs the data repository.
 - **Overview** — the read, the class record and this target's own, how much
   of past gaps' closing price did, the six readings, then this target's past
   Reads as they were issued.
-- **Universe** — the same last-close board, and a scan of every target on
-  today's prices.
+- **Universe** — every catalogue target's Read at the last close, as the nightly
+  run issued it, cheapest first, with what changed since the close before. Each
+  name opens that target on today's prices. A change is stated only between
+  versions that value a target the same way (`core.config.VALUATION_SINCE`);
+  otherwise the row says the engine was updated. It opens without a run, from
+  the link on the start page or at `/universe`, and needs the data repository.
 - **Mūla** — price against fair value with the oscillator and its no-claim
   band; the error-correction read; model quality; drivers; how broad the
   mispricing is across 1-month / 1-quarter / 1-year windows.
@@ -191,8 +190,8 @@ repository** (`data/store.py`):
   and oscillator, the signal, whether it was licensed, Swayam's breadth, the
   precedent base rate, the price, the version and the panel fingerprint). It is
   the last Read shown while that session was the newest, written when it was
-  shown, from a live or cached pull only, and never rebuilt. The landing page
-  and Universe show every target's newest closing Read ("The Last Close");
+  shown, from a live or cached pull only, and never rebuilt. Universe
+  shows every target's newest closing Read ("The Last Close");
   Overview lists this target's own ("As Issued").
 
 How a run uses it:

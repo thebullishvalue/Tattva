@@ -1,8 +1,8 @@
 """
 Tattva — the desk board and the ledger's table, drawn.
 
-``render_desk``       every target's Read at the last close, on the landing page
-                      and on Universe; each name opens its target.
+``render_desk``       every target's Read at the last close, on Universe; each
+                      name opens its target.
 ``render_as_issued``  one target's own Reads as they were kept, on Overview.
 
 Both only repeat the ledger (``pipeline.desk``, ``pipeline.ledger``). Without a
@@ -34,6 +34,16 @@ BAR_FULL = 3.0
 def target_link(target: str, theme: str = "Paper") -> str:
     """The address that opens ``target`` on Overview, keeping the appearance."""
     return f"./?target={quote(target, safe='')}" + ("&theme=slate" if theme == "Slate" else "")
+
+
+def home_link(theme: str = "Paper") -> str:
+    """The start page's address, keeping the appearance."""
+    return "./" + ("?theme=slate" if theme == "Slate" else "")
+
+
+def universe_link(theme: str = "Paper") -> str:
+    """The board's address, keeping the appearance. It opens without a run."""
+    return "./universe" + ("?theme=slate" if theme == "Slate" else "")
 
 
 def _num(v, spec: str) -> str:

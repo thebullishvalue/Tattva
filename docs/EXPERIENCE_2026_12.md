@@ -81,3 +81,9 @@ than two in a row.
   Jeera that is until its sheet is updated.
 * **The landing page now shows the kept Reads to anyone who can open the app.** Before, one
   had to run a target to see its own.
+
+## Afterwards (3.16.0)
+
+The board stood on the start page and on Universe. It now stands on Universe alone, which
+opens from one link on the start page and needs no run. The scan beside it was removed: it
+took minutes to repeat, on newer prices, what opening a name says about one target.

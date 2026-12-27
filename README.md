@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.16.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.17.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -22,7 +22,7 @@ against the whole traded macro cross-section: **cheap, fair or rich**. It then
 shows what that reading has been worth, graded exactly as a user would act on
 it, and prints **BUY** or **SELL** only where that record supports one.
 
-Today it supports none. Across 27 catalogue targets and eleven years the
+Today it supports none. Across 26 catalogue targets and eleven years the
 contrarian call has no measurable edge over simply holding the same direction
 ([the record](#the-record)). The valuation, its drivers and its history are the
 product; the record is printed beside every reading so nothing is taken on
@@ -89,16 +89,16 @@ there once a session, after every market has closed.
 ## The Record
 
 <!-- record:start -->
-Generated 2026-12-25 by `studies/pooled_record.py` from a panel through 2026-12-24 (fingerprint `91f5c4bb0b14`). 27 targets, 10 sessions, entered 1 session after the claim. *Hit vs base* is the share of claims that made money against the share the same direction made on any day; *t* is the mean return in excess of always holding that direction, over its standard error: the smaller of the pooled and the date-clustered one, which is the one the licence reads.
+Generated 2026-12-27 by `studies/pooled_record.py` from a panel through 2026-12-24 (fingerprint `d8cb46955995`). 26 targets, 10 sessions, entered 1 session after the claim. *Hit vs base* is the share of claims that made money against the share the same direction made on any day; *t* is the mean return in excess of always holding that direction, over its standard error: the smaller of the pooled and the date-clustered one, which is the one the licence reads.
 
 | Asset class | Claims | All claims | Buy claims | Sell claims |
 |---|---|---|---|---|
-| **All targets** | 44,158 | 47.7% vs 49.5% · t -1.13 | 53.0% vs 55.1% · t -0.89 | 42.9% vs 44.5% · t -0.70 |
-| Commodities | 12,648 | 49.6% vs 49.5% · t -0.43 | 53.3% vs 52.8% · t -0.48 | 46.5% vs 46.7% · t -0.12 |
-| Currencies | 3,510 | 48.8% vs 49.5% · t -0.41 | 50.7% vs 52.8% · t -0.19 | 47.4% vs 47.0% · t -0.50 |
-| Crypto | 8,997 | 47.8% vs 49.9% · t -2.21 | 46.7% vs 49.3% · t -1.10 | 49.2% vs 50.7% · t -1.04 |
-| Indian equities | 13,609 | 44.4% vs 49.1% · t -1.28 | 53.5% vs 58.9% · t -0.83 | 37.2% vs 41.3% · t -1.02 |
-| US equities | 5,394 | 50.3% vs 49.6% · t +0.75 | 64.2% vs 63.3% · t +0.52 | 37.1% vs 36.6% · t +0.51 |
+| **All targets** | 42,349 | 48.2% vs 49.1% · t -0.41 | 53.8% vs 55.3% · t -0.64 | 43.6% vs 44.0% · t +0.07 |
+| Commodities | 11,065 | 50.8% vs 49.5% · t +0.67 | 54.9% vs 53.8% · t +0.09 | 47.3% vs 45.9% · t +0.79 |
+| Currencies | 3,504 | 49.6% vs 49.5% · t -0.09 | 52.3% vs 52.9% · t -0.06 | 47.7% vs 47.1% · t -0.29 |
+| Crypto | 8,872 | 49.2% vs 49.8% · t -1.81 | 48.1% vs 49.3% · t -1.09 | 50.3% vs 50.4% · t -0.84 |
+| Indian equities | 13,694 | 45.3% vs 48.6% · t -0.97 | 54.6% vs 58.8% · t -0.73 | 38.7% vs 41.2% · t -0.65 |
+| US equities | 5,214 | 47.7% vs 48.3% · t +0.53 | 61.5% vs 63.3% · t +0.17 | 37.0% vs 36.6% · t +0.60 |
 
 <!-- record:end -->
 
@@ -142,7 +142,7 @@ pipeline/           prep (one target's panel), run (every phase, no Streamlit),
                     freshness, verdict (the Read, assembled), ledger (the Read,
                     as issued), desk (the board), closing (the nightly run)
 core/               config, semantics, trust, logging
-data/               yfinance fetchers, cache, circuit breakers, calendars, sheets,
+data/               yfinance fetchers, cache, circuit breakers, calendars,
                     the store (the panel's prints in a private repository)
 engines/mula/       factor model, block map, valuation regression, error correction
 engines/swayam/     the per-series kernel and the view bank

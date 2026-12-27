@@ -213,3 +213,24 @@ def test_a_missing_board_says_why(monkeypatch, connected, error, says):
     monkeypatch.setattr(tab_universe, "render_empty_state", lambda title, body, **kw: drawn.append(body))
     tab_universe.render_universe_tab()
     assert len(drawn) == 1 and says in drawn[0]
+
+
+# ── What was removed stays removed ─────────────────────────────────────────
+
+def test_no_target_is_read_from_a_sheet():
+    import os
+    import subprocess
+    from core.config import CATALOGUE_TARGETS
+    assert all(CATALOGUE_TARGETS.values()) and len(CATALOGUE_TARGETS) == 26
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    found = subprocess.run(["git", "grep", "-lE", r"docs\.google\.com/spreadsheets/d/[A-Za-z0-9_-]{20}"],
+                           cwd=root, capture_output=True, text=True).stdout
+    assert found == ""
+
+
+def test_a_retired_series_does_not_return_from_the_archive():
+    from data import fetcher
+    days = pd.DatetimeIndex(pd.bdate_range("2026-10-01", periods=40), name="DATE")
+    arch = pd.DataFrame({"Gold": np.linspace(1, 2, 40), "Jeera": np.linspace(5, 6, 40)}, index=days)
+    got = fetcher._merge_archive(None, arch, days[0])
+    assert "Gold" in got.columns and "Jeera" not in got.columns

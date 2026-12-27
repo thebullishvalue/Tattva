@@ -2,8 +2,8 @@
 Tattva — Circuit Breaker + Retry-with-Backoff fault tolerance.
 तत्त्व (Tattva) — "Principle / Essence"
 
-Fault-tolerance primitives for external service calls (yfinance, the published
-Google Sheets). Adapted from Pragyam's circuit_breaker.py, using stdlib logging
+Fault-tolerance primitives for external service calls (yfinance).
+Adapted from Pragyam's circuit_breaker.py, using stdlib logging
 instead of Pragyam's logger_config.
 
 State machine:
@@ -238,5 +238,4 @@ yfinance_circuit = CircuitBreaker(
 
 def all_circuits() -> list[CircuitBreaker]:
     """Return all module-level circuit breakers for diagnostics."""
-    from data.sheets import sheets_circuit  # local import avoids a cycle
-    return [yfinance_circuit, sheets_circuit]
+    return [yfinance_circuit]

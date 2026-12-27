@@ -56,7 +56,6 @@ from data.fetcher import (
     _fetch_panel,
     _prints,
     fetch_ohlcv,
-    is_yfinance_ticker,
     pack_mask,
     screen_glitches,
     unpack_mask,
@@ -328,7 +327,7 @@ def closing_row(df: pd.DataFrame, target: str, *, issued_at: pd.Timestamp | None
     ticker = CATALOGUE_TARGETS.get(target)
     if ohlcv is _FETCH:
         ohlcv = None
-        if is_yfinance_ticker(ticker):
+        if ticker:
             ohlcv = fetch_ohlcv([ticker], *fetch_window()).get(ticker)
             if through is not None:
                 ohlcv = _upto(ohlcv, through)
@@ -430,7 +429,7 @@ def main(targets=None) -> int:
     bars = {}
     for target in targets:
         ticker = CATALOGUE_TARGETS.get(target)
-        if is_yfinance_ticker(ticker) and ticker not in bars:
+        if ticker and ticker not in bars:
             got = _upto(fetch_ohlcv([ticker], *fetch_window()).get(ticker), through)
             if got is not None and not got.empty:
                 bars[ticker] = got

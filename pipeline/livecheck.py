@@ -116,7 +116,8 @@ def live_calls(kept: pd.DataFrame, prints: pd.DataFrame, horizon: int, lag: int,
     """
     if kept is None or kept.empty or prints is None or prints.empty:
         return pd.DataFrame(columns=_CALL_COLUMNS)
-    closes = kept[kept.get("issued_by") == "close"]
+    # A target since removed from the catalogue is no longer graded in its old class.
+    closes = kept[(kept.get("issued_by") == "close") & kept["target"].isin(CATALOGUE_TARGETS)]
     if through is not None:
         prints = prints[prints.index <= pd.Timestamp(through)]
     # A Read made on the session before's price says nothing of its own session.

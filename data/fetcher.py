@@ -61,18 +61,6 @@ from data.circuit_breaker import (
 log = logging.getLogger(__name__)
 
 
-#: Tickers naming a SOURCE rather than a yfinance symbol (Jeera's NCDEX sheet,
-#: the Nifty PE sheet); each has its own fetch path, and sending one to
-#: yf.download is a guaranteed 404 that used to count against the yfinance
-#: circuit on every run of those targets.
-_NON_YF_TICKER_SUFFIXES = (".NCDEX", ".SHEET")
-
-
-def is_yfinance_ticker(ticker: str | None) -> bool:
-    """Can this ticker be sent to yfinance at all? False for source sentinels."""
-    return bool(ticker) and not str(ticker).upper().endswith(_NON_YF_TICKER_SUFFIXES)
-
-
 # ─── Telling "no such symbol" from "service down" ────────────────────────────
 # yf.download never raises for a bad ticker. It swallows the per-symbol error,
 # logs it on the "yfinance" logger, and returns an empty frame — and it does
@@ -216,10 +204,9 @@ def fetch_ohlcv(
     macro batch does not carry, and single free-form stock prices. ``force``
     skips the fresh-cache read for this call only (a user Refresh); the result
     is still cached, and a failed live pull still falls back to the last-good
-    snapshot. Source sentinels (sheet / NCDEX tickers) are dropped before any
-    network call — they have no OHLCV on yfinance.
+    snapshot.
     """
-    symbols = [s for s in symbols if is_yfinance_ticker(s)]
+    symbols = [s for s in symbols if s]
     if not symbols:
         return {}
     sym_key, start_yf, end_yf = _ohlcv_key(symbols, start_date, end_date)
@@ -292,7 +279,7 @@ def probe_symbol(
     never answered). Symbol resolution needs that third outcome: a symbol that
     could not be checked must not be reported, or remembered, as invalid.
     """
-    if not is_yfinance_ticker(ticker):
+    if not ticker:
         return None, "not_found"
     sym_key, start_yf, end_yf = _ohlcv_key([ticker], start_date, end_date)
     result = ohlcv_cache.get(sym_key, start_yf, end_yf)
@@ -713,7 +700,7 @@ def _assemble_dataset(
     DatetimeIndex as a ``DATE`` column. Both engines read this one frame.
 
     ``force=True`` re-pulls live for this call (a user Refresh): the macro
-    batch, the catalogue-target OHLCV and the sheet series each skip their
+    batch, and the catalogue-target OHLCV each skip their
     fresh-cache read once. Nothing else is affected — the next ordinary call is
     a cache hit on what this one fetched.
 
@@ -775,23 +762,6 @@ def _assemble_dataset(
     df = df[df.index.dayofweek < 5]
     _mask = _mask.reindex(index=df.index, columns=df.columns, fill_value=False)
 
-    # Inject exogenous (non-yfinance) target columns — e.g. Jeera (NCDEX cumin)
-    # from a published Google Sheet. Each is reindexed onto the macro (US-
-    # calendar) index and forward-filled so the NCDEX series aligns to the model
-    # matrix; leading dates with no prior price stay NaN and are dropped by the
-    # app's per-target dropna. A fetch failure simply omits the column (the
-    # target then can't be selected) rather than breaking the whole dataset.
-    #
-    # DELIBERATE: the macro index is the calendar SPINE. A sheet date the macro
-    # lacks (an NSE-trading day that's a US holiday) is dropped by the reindex —
-    # measured at ~4 days / 6y for the Nifty PE sheet (negligible). The alternative
-    # (union the sheet's dates in) would re-create partial rows — India fresh, US
-    # ff-filled — i.e. the very thing the partial-session gate flags. So the spine
-    # stays; true per-market alignment would need exchange calendars (future work).
-    for _name, _series in _fetch_exogenous_targets(df.index, force=force).items():
-        df[_name] = _series.ffill()
-        _mask[_name] = _series.notna()
-
     # Catalogue targets that are yfinance symbols but NOT members of the macro
     # universe. A target arrives above only if it is also a PREDICTOR — true of
     # the commodities and FX that predate crypto and the base metals, false of
@@ -844,15 +814,14 @@ def _assemble_dataset(
 def _canonical_order() -> list[str]:
     """Every column the model matrix can hold, in the order ``_assemble_dataset`` builds it.
 
-    The macro universe in ticker-map order, then the sheet series, then the
-    catalogue targets the batch does not carry. A column restored from the
+    The macro universe in ticker-map order, then the catalogue targets the
+    batch does not carry. A column restored from the
     archive takes the place a live pull would have given it, so a frame's
     column order never depends on which instruments the last batch returned.
     """
-    from data.sheets import SHEET_SOURCES
     name_to_ticker = {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF, **INDEX_TARGETS_MAP}
     ticker_to_name = {ticker: name for name, ticker in name_to_ticker.items()}
-    out = list(dict.fromkeys([*ticker_to_name.values(), *SHEET_SOURCES, *CATALOGUE_TARGETS]))
+    out = list(dict.fromkeys([*ticker_to_name.values(), *CATALOGUE_TARGETS]))
     return out
 
 
@@ -980,7 +949,7 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
     stale = dict(attrs.get("stale_backfills") or {})
     carried: dict[str, str] = {}
     # A column the live build delivered is the live build's, printed in the
-    # overlap or not (a sheet that stopped updating is still that sheet).
+    # overlap or not (a series that stopped is still that series).
     live_has = set(live.columns) if live is not None else set()
     drop = []
     for c in prints.columns:
@@ -991,7 +960,7 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
             drop.append(c)
             continue
         if len(lp) and last < lp.index.min():
-            # Quiet since before the live window opened (a sheet that stopped
+            # Quiet since before the live window opened (a series that stopped
             # updating): the live build simply had nothing of it to show. It is
             # what a whole-window pull would hold, so it is kept, unflagged.
             continue
@@ -1003,7 +972,7 @@ def _merge_archive(live: pd.DataFrame | None, arch: pd.DataFrame,
     prints = prints.drop(columns=drop)
     vals = prints.ffill()
     # The live build screens only the macro batch's columns for coverage (the
-    # sheet series and the catalogue targets are added after the screen).
+    # catalogue targets are added after the screen).
     macro_names = set(order[:len(set(GLOBAL_MACRO_MAP.values()) | set(MACRO_SYMBOLS_YF.values())
                                  | set(INDEX_TARGETS_MAP.values()))])
     coverage = vals.notna().mean()
@@ -1326,7 +1295,7 @@ def _fetch_catalogue_targets(
     for the same target over the same window: one download, not two.
     """
     missing = [(n, t) for n, t in CATALOGUE_TARGETS.items()
-               if n not in have and is_yfinance_ticker(t)]
+               if n not in have and t]
     if not missing:
         return {}
     out: dict[str, pd.Series] = {}
@@ -1344,24 +1313,6 @@ def _fetch_catalogue_targets(
         ser.index = pd.DatetimeIndex(ser.index).normalize()
         ser = ser[~ser.index.duplicated(keep="last")]
         out[_name] = ser.reindex(index)     # unfilled: the caller reads the print mask off it
-    return out
-
-
-def _fetch_exogenous_targets(index: pd.Index, force: bool = False) -> dict[str, pd.Series]:
-    """Fetch non-yfinance target series and align them to the macro ``index``.
-
-    Returns a ``{column_name: aligned_series}`` map. Resilient: any source that
-    fails (live and cache both unavailable) is skipped.
-    """
-    out: dict[str, pd.Series] = {}
-    from data.sheets import SHEET_SOURCES, fetch_sheet_series
-    for _name in SHEET_SOURCES:
-        try:
-            s = fetch_sheet_series(_name, index.min(), index.max(), force=force)
-            if s is not None and not s.empty:
-                out[_name] = s.reindex(index)   # unfilled, as above
-        except Exception as e:  # noqa: BLE001
-            log.warning("Exogenous %s fetch skipped: %s", _name, e)
     return out
 
 

@@ -36,7 +36,7 @@ import numpy as np          # noqa: E402
 import pandas as pd         # noqa: E402
 
 from convergence.intelligence import call_outcomes, summarise_outcomes   # noqa: E402
-from core.config import (CATALOGUE_TARGETS, EXECUTION_LAG, SHEET_TARGETS,  # noqa: E402
+from core.config import (CATALOGUE_TARGETS, EXECUTION_LAG,  # noqa: E402
                          asset_class, fetch_window)
 from core.trust import RECORD_PATH                                        # noqa: E402
 from pipeline.prep import PrepError, prepare                              # noqa: E402
@@ -60,8 +60,8 @@ def load_panel(path: str | None) -> pd.DataFrame:
 
 
 def graded_targets() -> list[str]:
-    """Catalogue targets that are prices. A valuation ratio is not a tradeable call."""
-    return [t for t in CATALOGUE_TARGETS if t not in SHEET_TARGETS]
+    """Every catalogue target: each is a price that can be traded."""
+    return list(CATALOGUE_TARGETS)
 
 
 def fit_fvo(df: pd.DataFrame, target: str, today: pd.Timestamp) -> tuple[pd.Series, pd.Series, int]:

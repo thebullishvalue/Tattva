@@ -240,8 +240,7 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                 # The target's own last genuine print. Its column is forward-filled
                 # across days it did not post, and continuous prices do not repeat
                 # exactly, so a run of identical closes at the tail is a carried
-                # value. One rule for every source — the sheet targets used to be
-                # re-fetched here, on every rerun, to answer the same question.
+                # value. One rule for every target.
                 if target in df.columns:
                     tv = pd.to_numeric(df[target], errors="coerce").to_numpy()
                     j = len(tv) - 1

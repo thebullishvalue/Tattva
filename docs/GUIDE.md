@@ -130,9 +130,6 @@ computed once per server (`pipeline/results.py`, at most 16 held).
   near-replicas.
 - **Swayam input:** the target's own OHLCV; its macro driver pool is the same
   panel, minus the target and its near-replicas.
-- **Sheet-sourced targets** (Jeera, Nifty 50 - PE) come from published Google
-  Sheets, have no OHLCV and run without Swayam. A valuation ratio is not graded
-  as a call.
 
 Every external call goes through a two-tier cache, a consecutive-failure
 circuit breaker, retry with backoff and a stale-snapshot fallback. A target
@@ -145,6 +142,12 @@ posted yet is not valued, so a Read is never yesterday's price under today's
 date. The closing run rebuilds a missing target's close from hourly bars where
 it can. Fourteen crypto Reads kept before 3.13.0 (21 and 24 Dec 2026) were made
 on the session before's price; they stay as issued, marked, and are not graded.
+
+**The word depends on the inputs.** Dropping any two of the ~203 predictors changes
+the cheap, fair or rich word on 15 to 30% of past sessions (three random pairs, four
+targets, Dec 2026), and can move today's: Gold went from +0.12 to between -2.22 and
++0.84. A single word near ±0.5 is weak evidence. The pooled record is steadier: no
+side came near the licence with either set of inputs.
 
 **Limits worth knowing.**
 
@@ -256,7 +259,7 @@ and timed by chance cannot be graded. So a scheduled job
 every catalogue target once a session at 04:01 IST (22:31 UTC), Monday to
 Friday, after the US futures settle and before Asia opens. It builds the panel,
 runs each target through the same engines and the same verdict the Overview
-uses (`pipeline/verdict.py`), keeps the 28 Reads in one commit as the
+uses (`pipeline/verdict.py`), keeps the 26 Reads in one commit as the
 session's closing Reads (`issued_by = "close"`), and saves the panel's settled
 sessions. A closing Read is the session's record: it replaces the app's Read of
 that session, and no later app Read replaces it. The first closing Read of a

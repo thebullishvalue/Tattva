@@ -802,7 +802,7 @@ def analog_skill_by_horizon(
         dpos = df["DriftPct"].to_numpy(dtype=np.float64)
         real = df["Realized"].to_numpy(dtype=np.float64)
         # Scored on windows where price moved: a flat window has no direction
-        # to call, and on stale-print series (Cotton, Jeera, FX at 1d) they are
+        # to call, and on stale-print series (Cotton, FX at 1d) they are
         # common enough to decide a hit rate on their own.
         done = np.isfinite(real) & (real != 0) & np.isfinite(pred) & np.isfinite(dpos)
         n_done = int(done.sum())

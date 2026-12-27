@@ -19,8 +19,8 @@ classification runs in two passes:
    only path that can distinguish e.g. "DBB" (base metals) from "DBA"
    (agriculture) when the display names are reworded.
 2. **Name keywords** — an ordered rule list over the display name, for
-   columns that never went through the config maps at all (a Google-Sheet
-   series such as Jeera, or a user-supplied CSV predictor).
+   columns that never went through the config maps at all (a
+   user-supplied CSV predictor).
 
 Anything unresolved lands in "Other", which is a real block rather than a
 discard: an unlabelled instrument still carries cross-sectional information,
@@ -96,7 +96,7 @@ _TICKER_CLASS: dict[str, str] = {
     # ── Commodity: agriculture ─────────────────────────────────────────────
     **{t: "Agriculture" for t in (
         "DBA", "ZC=F", "ZW=F", "ZS=F", "ZL=F", "CT=F", "KC=F", "SB=F",
-        "CC=F", "JEERA.NCDEX",
+        "CC=F",
     )},
     # ── Volatility ─────────────────────────────────────────────────────────
     **{t: "Volatility" for t in ("^VIX", "VIXM", "^MOVE")},
@@ -135,7 +135,7 @@ _NAME_RULES: tuple[tuple[str, str], ...] = (
     (r"gold|silver|copper|platinum|palladium|base metals|precious|"
      r"lithium|uranium|steel|rare earth|metals & mining|miners", "Metals"),
     (r"crude|brent|natural gas|gasoline|heating oil|\bwti\b", "Energy"),
-    (r"corn|wheat|soybean|cotton|coffee|sugar|cocoa|jeera|cumin|"
+    (r"corn|wheat|soybean|cotton|coffee|sugar|cocoa|"
      r"agricultur|grain", "Agriculture"),
     (r"broad commodity|commodity index", "Commodity Broad"),
     (r"dollar|\bfx\b|currency|currencies|/[A-Z]{3}\b|\b[A-Z]{3}/", "Currency"),

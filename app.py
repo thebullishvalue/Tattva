@@ -98,7 +98,7 @@ from ui.tabs.tab_precedent import render_precedent_tab
 from ui.tabs.tab_universe import render_universe_tab
 
 # ── Data ─────────────────────────────────────────────────────────────────────
-from data.fetcher import fetch_ohlcv, fetch_commodity_dataset, fetch_stock_target_series, is_yfinance_ticker
+from data.fetcher import fetch_ohlcv, fetch_commodity_dataset, fetch_stock_target_series
 from data.universe import resolve_stock_symbol
 from data import store as data_store
 
@@ -889,11 +889,11 @@ def main():
         console.start_phase("Data preparation", 1, 5)
         log_report(prep.report)
 
-        # The target's own OHLCV — Swayam's input. A sheet-sourced target has
-        # none; Swayam is then skipped and reads as absent.
+        # The target's own OHLCV — Swayam's input. Without them Swayam is skipped
+        # and reads as absent.
         _tkr = ALL_TARGETS.get(active_target)
         target_ohlcv = None
-        if is_yfinance_ticker(_tkr):
+        if _tkr:
             progress_bar(progress_container, 18, "Fetching Target OHLCV", f"yfinance · {_tkr}")
             _start, _end = fetch_window()
             target_ohlcv = fetch_ohlcv(

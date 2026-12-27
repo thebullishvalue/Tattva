@@ -47,7 +47,7 @@ class Cache:
         ttl: entry lifetime in seconds (used for the "fresh" path).
         disk_dir: directory for disk persistence. ``None`` → use default.
         version: namespace tag baked into every key (bump to invalidate all).
-        namespace: optional sub-folder under ``disk_dir`` (e.g. "sheets").
+        namespace: optional sub-folder under ``disk_dir`` (e.g. "macro").
     """
 
     def __init__(
@@ -206,6 +206,5 @@ macro_cache = Cache(ttl=3600, version="v1", namespace="macro")
 
 def all_caches() -> list[Cache]:
     """Return all module-level cache instances, for the diagnostics view."""
-    from data.sheets import sheets_cache       # local imports avoid an import cycle
-    from data.universe import _symbol_cache
-    return [ohlcv_cache, macro_cache, sheets_cache, _symbol_cache]
+    from data.universe import _symbol_cache    # a local import avoids a cycle
+    return [ohlcv_cache, macro_cache, _symbol_cache]

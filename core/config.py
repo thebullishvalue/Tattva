@@ -12,11 +12,11 @@ asset class's default (`CLASS_CONFIG_DEFAULTS`) plus the few values in
 
 # Single source of truth for the app version — ui/theme.py imports these (do not
 # redefine elsewhere; past drift between config and theme is why this is centralized).
-VERSION = "3.16.0"
+VERSION = "3.17.0"
 #: The first version whose valuations equal today's. Raise it to VERSION with any
 #: change that moves a published valuation: a board never shows a change between
 #: two Reads valued differently (``pipeline.desk``).
-VALUATION_SINCE = "3.12.0"
+VALUATION_SINCE = "3.17.0"
 PRODUCT_NAME = "Tattva"
 COMPANY = "@thebullishvalue"
 
@@ -436,13 +436,7 @@ COMMODITY_TARGETS = {
     "XRP": "XRP-USD",
     "BNB": "BNB-USD",
     "Cardano": "ADA-USD",
-    "Dogecoin": "DOGE-USD",
-    # Jeera (NCDEX cumin) is NOT a yfinance symbol — its daily price is pulled
-    # from a published Google Sheet (data/sheets.py) and injected as a column in
-    # the Mūla matrix. The value here is a non-yfinance sentinel ticker: it
-    # documents the source and is deliberately kept OUT of MACRO_SYMBOLS_YF /
-    # GLOBAL_MACRO_MAP so it is never sent to yf.download.
-    "Jeera": "JEERA.NCDEX"}
+    "Dogecoin": "DOGE-USD"}
 
 # ─── Target metadata ─────────────────────────────────────────────────────────
 # What used to live here: TARGET_POLARITY (was the target's proxy basket
@@ -552,35 +546,12 @@ ALL_TARGETS = {**COMMODITY_TARGETS, **INDEX_TARGETS_MAP}
 # Sidebar grouping — ordered category → target names.
 TARGET_CATEGORIES: dict[str, list[str]] = {
     "Commodities": ["Gold", "Silver", "Copper", "Aluminium",
-                    "Brent Crude", "Cotton", "Jeera"],
+                    "Brent Crude", "Cotton"],
     "Currency (FX)": ["USD/INR", "Dollar Index"],
     "Crypto": ["Bitcoin", "Ethereum", "Solana", "XRP", "BNB", "Cardano",
                "Dogecoin"]}
 for _name, _meta in INDEX_TARGETS.items():
     TARGET_CATEGORIES.setdefault(_meta["category"], []).append(_name)
-
-# ─── Sheet-sourced targets (non-yfinance; injected via fetcher exogenous path) ─
-# Daily series pulled from a published Google Sheet (data/sheets.py SHEET_SOURCES,
-# keyed by the same name) and injected into the model matrix exactly like Jeera.
-# Registered here so they appear in the sidebar under their chosen category, with a
-# sentinel ticker kept OUT of the yfinance maps.
-# (Jeera predates this registry and stays in COMMODITY_TARGETS.)
-SHEET_TARGETS: dict[str, dict] = {
-    "Nifty 50 - PE": {"ticker": "NIFTY50_PE.SHEET", "category": "India Indices"}}
-for _sname, _smeta in SHEET_TARGETS.items():
-    ALL_TARGETS[_sname] = _smeta["ticker"]
-    TARGET_CATEGORIES.setdefault(_smeta["category"], []).append(_sname)
-    # Don't let sibling India equity indices / the India ETF "explain" the PE.
-    TARGET_EXCLUDED_PREDICTORS.setdefault(_sname, list(_INDEX_NAMES) + _INDIA_INDEX_ETFS)
-    # ...and the reverse. The P/E is the index's own price over slowly moving
-    # earnings, so its daily moves ARE the index's moves (measured: r 0.87 with
-    # the Nifty 50, 0.71–0.86 with the broad Indian indices). Left in an Indian
-    # index's panel it was the closest predictor of all, valuing the index
-    # partly against itself.
-    if _smeta["category"] == "India Indices":
-        for _name, _meta in INDEX_TARGETS.items():
-            if _meta["kind"] == "india" and _sname not in TARGET_EXCLUDED_PREDICTORS[_name]:
-                TARGET_EXCLUDED_PREDICTORS[_name].append(_sname)
 
 #: The catalogue, frozen at import: every target that is a column of the shared
 #: model matrix. ALL_TARGETS itself grows at runtime (register_stock_target adds
@@ -827,7 +798,6 @@ INSTRUMENT_OVERRIDES: dict[str, dict] = {
     # Display tier for Swayam's average signal: the target's own p75, used
     # until its causal estimate takes over.
     "Gold": {"ui_swayam_avg_threshold": 3.6887},
-    "Jeera": {"ui_swayam_avg_threshold": 2.1131},
 }
 
 # One explicit InstrumentConfig per catalogue target: its class default, its

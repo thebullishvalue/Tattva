@@ -9,6 +9,25 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.17.0] — 2026-12-27 — *Two targets fewer*
+### Removed
+- **Jeera and Nifty 50 - PE, entirely**, and the Google Sheet reader that only they used (`data/sheets.py`).
+  Every target and input now comes from yfinance. Reads already kept for the two stay in the private ledger,
+  and are neither shown nor graded.
+
+### Changed
+- **Every valuation moves.** Both series were also inputs to the other targets. On the same prices, the cheap,
+  fair or rich word differs on 25% of past sessions; of 24 Dec's Reads, Gold's goes from Cheap to Fair
+  (-1.54 to +0.12). The board shows no change across this version (`VALUATION_SINCE`).
+- `data/priors/call_record.json` and the README's table regenerated for 26 targets on the same prices. No side
+  clears the bar, before or after, so no call is printed.
+
+### Docs
+- **The word is sensitive to the inputs, and the guide now says so.** Dropping any two ordinary predictors
+  changes it about as often as dropping these two did. This was so before; it had not been measured.
+
+---
+
 ## [3.16.0] — 2026-12-27 — *One home for the board*
 ### Changed
 - **The Last Close stands on Universe only.** The start page has one link to it, and is the family's

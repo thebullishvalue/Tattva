@@ -149,7 +149,7 @@ def test_a_month_from_before_versions_reads_as_known_from_the_start(gh):
 def test_a_print_fills_a_cell_the_store_had_none_for(gh):
     p = _panel()
     gap = p.copy()
-    gap.loc[gap.index[5], "Copper"] = np.nan                       # a sheet that had not posted yet
+    gap.loc[gap.index[5], "Copper"] = np.nan                       # a series that had not posted yet
     store.save("panel", gap, background=False)
     assert store.save("panel", p, background=False) == ["2026-10"]
     _restart(gh)
@@ -204,8 +204,8 @@ def _live(prints: pd.DataFrame, source="live") -> pd.DataFrame:
 
 @pytest.fixture
 def order(monkeypatch):
-    monkeypatch.setattr(fetcher, "_canonical_order", lambda: ["Gold", "Copper", "VIX", "Jeera"])
-    monkeypatch.setattr(fetcher, "CATALOGUE_TARGETS", {"Gold": "GC=F", "Jeera": "JEERA.SHEET"})
+    monkeypatch.setattr(fetcher, "_canonical_order", lambda: ["Gold", "Copper", "VIX", "Zinc"])
+    monkeypatch.setattr(fetcher, "CATALOGUE_TARGETS", {"Gold": "GC=F", "Zinc": "ZNC=F"})
 
 
 def test_the_merge_rebuilds_the_live_frame_from_an_older_archive(order):
@@ -246,10 +246,10 @@ def test_a_column_the_pull_missed_is_carried_and_named(order):
 
 
 def test_a_column_quiet_since_before_the_pull_is_kept_unflagged(order):
-    p = _panel(days=60, cols=("Gold", "Copper", "Jeera"))
-    p.loc[p.index[30]:, "Jeera"] = np.nan                   # the sheet stopped updating
-    got = fetcher._merge_archive(_live(p.iloc[-20:].drop(columns=["Jeera"])), p.iloc[:-5], p.index[0])
-    assert "Jeera" in got.columns and got.attrs["archive"]["carried"] == {}
+    p = _panel(days=60, cols=("Gold", "Copper", "Zinc"))
+    p.loc[p.index[30]:, "Zinc"] = np.nan                   # the series stopped
+    got = fetcher._merge_archive(_live(p.iloc[-20:].drop(columns=["Zinc"])), p.iloc[:-5], p.index[0])
+    assert "Zinc" in got.columns and got.attrs["archive"]["carried"] == {}
 
 
 def test_the_archive_alone_is_served_when_the_pull_fails(order):

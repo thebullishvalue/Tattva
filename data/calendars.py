@@ -125,10 +125,6 @@ def resolve_exchange(ticker: str | None) -> str:
     if tu.endswith(_CRYPTO_QUOTES):
         return _CRYPTO
 
-    # Tattva sentinels (non-yfinance sources) — Indian-session instruments.
-    if tu.endswith(".SHEET") or tu.endswith(".NCDEX"):
-        return "XBOM"
-
     # Suffix-encoded home exchanges (.NS, .L, .DE, .SS, .HK, …).
     for suf, mic in _SUFFIX_MIC.items():
         if tu.endswith(suf):

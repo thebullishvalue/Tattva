@@ -29,7 +29,7 @@ LIVENESS_FLOOR = 0.50
 
 #: Sessions a target may go without a print of its own before its feed counts
 #: as stopped. Measured on the catalogue, Dec 2026: over the last 750 sessions
-#: no live target missed more than 2 in a row, and Jeera had missed 96.
+#: no live target missed more than 2 in a row, and one dead feed had missed 96.
 FEED_STOPPED_AFTER = 10
 
 

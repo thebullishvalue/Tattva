@@ -243,8 +243,7 @@ def render_swayam_tab(selected_tf: str | None = None, edge: dict | None = None,
     if swayam_daily is None or swayam_daily.empty:
         render_empty_state(
             "No Swayam breadth for this target",
-            "Swayam reads the target's own OHLCV, and none was available for it this run "
-            "(sheet-sourced targets have no OHLCV feed).",
+            "Swayam reads the target's own OHLCV, and none was available for it this run.",
             eyebrow="Swayam",
         )
         return

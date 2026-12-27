@@ -9,6 +9,11 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.20.1] — 2026-12-28
+### Fixed
+- **An update no longer breaks a page that is open.** Streamlit dropped the app's code file by file while pages were still
+  reading it, and a page could fail with a KeyError. Changed code is now read all at once, one page at a time.
+
 ## [3.20.0] — 2026-12-28
 ### Added
 - **The terminal says what was done with the app**, one line for each thing, always in the same columns: time, session, page, event,

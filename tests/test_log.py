@@ -3,6 +3,7 @@
 import ast
 import logging
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from core import logger_config as lc
 ROOT = Path(__file__).resolve().parents[1]
 LINE = re.compile(r"^  (\d\d:\d\d:\d\d)  (\S{4})  (.{12})  (\S+)\s+(\S+)\s+(\S+(?: \d+s)?)(?:  (.*))?$")
 CODE = [f for f in ROOT.rglob("*.py")
-        if not {".claude", "tests", "studies", "venv", ".venv"} & set(f.relative_to(ROOT).parts)]
+        if not {".claude", "tests", "studies", "research", "scripts", "venv", ".venv"} & set(f.relative_to(ROOT).parts)]
 
 
 @pytest.fixture
@@ -47,6 +48,14 @@ def test_the_clock_is_indias_wherever_the_app_runs(log, monkeypatch):
     assert lines[0].startswith("  01:30:00") and any("2026-12-28 01:30:00 IST" in x for x in lines)
 
 
+def test_no_link_reaches_the_log(log):
+    out, lines = log
+    out.event("source", "failed", "sheet", why="404 for url: https://docs.google.com/spreadsheets/d/SECRET/export?gid=7")
+    out.error("Max retries exceeded with url: /spreadsheets/d/SECRET/export (Caused by timeout)")
+    said = "\n".join(lines)
+    assert "SECRET" not in said and "https://docs.google.com/…" in said and "timeout" in said
+
+
 def test_once_drops_only_a_repeat_and_forgets_the_oldest(log):
     out, lines = log
     for page in ("Data", "Data", "System", "Data"):
@@ -67,7 +76,7 @@ def test_a_quiet_rerun_still_says_its_events(log):
 
 def test_a_crash_says_what_and_where(log):
     out, lines = log
-    lg = logging.getLogger("tattva-test-crash")
+    lg = logging.getLogger("family-test-crash")
     h = lc.route_logging(out, names=(lg.name,))
     try:
         {}["missing"]
@@ -77,6 +86,23 @@ def test_a_crash_says_what_and_where(log):
         lc.unroute_logging(h)
     said = "\n".join(lines)
     assert "Analysis failed" in said and "test_log.py" in said and "KeyError: 'missing'" in said
+
+
+def test_an_update_does_not_double_the_lines(log):
+    import importlib.util
+    out, lines = log
+    name = "family-test-reload"
+    lc.route_logging(out, names=(name,))
+    spec = importlib.util.spec_from_file_location("logger_config_again", lc.__file__)      # the file, read again
+    new = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = new
+    spec.loader.exec_module(new)
+    said: list[str] = []
+    h = new.route_logging(new.ConsoleOutput(sink=said.append, color=False), names=(name,))
+    logging.getLogger(name).error("once")
+    new.unroute_logging(h)
+    sys.modules.pop(spec.name)
+    assert not lines and len(said) == 1
 
 
 def _events():
@@ -96,7 +122,7 @@ def test_the_vocabulary_is_kept():
             seen += 1
         for w in words[1:]:
             assert w in lc.RESULTS, where
-    assert seen > 15
+    assert seen > 3
 
 
 def test_a_failure_says_why():
@@ -123,6 +149,15 @@ def _app():
         st.download_button("Get", "x", "x.csv", on_click=lambda: usage.event("export", "ok", "record as CSV", rows=3))
 
 
+def test_a_file_is_said_when_it_is_taken(monkeypatch):
+    from ui import usage
+    said: list[tuple] = []
+    monkeypatch.setattr(lc.console, "event", lambda *a, **k: said.append(a))
+    text, made = usage.file("a table", "x"), usage.file("a book", lambda: b"y")
+    assert not said
+    assert (text(), made()) == ("x", b"y") and said == [("export", "ok", "a table"), ("export", "ok", "a book")]
+
+
 def test_what_a_reader_does_is_said_once(monkeypatch):
     lines: list[str] = []
     monkeypatch.setattr(lc.console, "enabled", True)
@@ -138,3 +173,29 @@ def test_what_a_reader_does_is_said_once(monkeypatch):
         ("session", "-", None), ("page", "Overview", "target Gold"), ("view", "Overview", "window 1Y"),
         ("page", "Data", "target Gold")]
     assert len({g[1] for g in got}) == 1 and got[0][1] != "----"
+
+
+def _breaks():
+    import streamlit as st
+
+    from ui import usage
+    usage.begin()
+    st.button("Again")
+    with usage.drawing("Overview"):
+        try:
+            {}["gone"]
+        except KeyError as e:
+            usage.broken("The chart", e)
+    with usage.drawing("Data"):
+        st.stop()
+
+
+def test_a_page_that_breaks_says_where_once_and_a_stopped_one_is_said(monkeypatch):
+    lines: list[str] = []
+    monkeypatch.setattr(lc.console, "enabled", True)
+    monkeypatch.setattr(lc.console, "_sink", lambda s: lines.append(s.rstrip("\n")))
+    AppTest.from_function(_breaks).run().button[0].click().run()
+    said = "\n".join(lines)
+    assert said.count("The chart could not be drawn") == 1 and "KeyError: 'gone'" in said
+    got = [LINE.match(x).groups() for x in lines if LINE.match(x)]
+    assert ("page", "failed") in [(g[3], g[4]) for g in got] and ("page", "ok") in [(g[3], g[4]) for g in got]

@@ -71,52 +71,56 @@ if _pr in sys.path:
 sys.path.insert(0, _pr)
 
 # ── UI ───────────────────────────────────────────────────────────────────────
-from ui.theme import inject_css, one_stays, keep_view, kept_appearance, VERSION, PRODUCT_NAME, COMPANY, progress_bar
-from ui.tabs.tab_convergence import render_convergence_tab
-from ui.components import (
-    render_header,
-    ordinal_percentile,
-    render_hero_card,
-    render_control_hint,
-    render_ticker,
-    render_section_header,
-    render_kpi_strip,
-    render_outcome_grid,
-    render_system_grid,
-    render_nav_brand,
-    render_warning_box,
-    render_top_bar,
-    render_notice_rail,
-    window_cutoff,
-)
-from ui import usage
-from ui.desk import home_link, render_as_issued, target_link, universe_link
-from ui.tabs.tab_mula import render_mula_tab
-from ui.tabs.tab_swayam import render_swayam_tab
-from ui.tabs.tab_diagnostics import render_diagnostics_tab
-from ui.tabs.tab_data import render_data_tab
-from ui.tabs.tab_precedent import render_precedent_tab
-from ui.tabs.tab_universe import render_universe_tab
+import boot
 
-# ── Data ─────────────────────────────────────────────────────────────────────
-from data.fetcher import fetch_ohlcv, fetch_commodity_dataset, fetch_stock_target_series
-from data.universe import resolve_stock_symbol
-from data import store as data_store
+for attempt in boot.attempts():
+    with attempt:
+        from ui.theme import inject_css, one_stays, keep_view, kept_appearance, VERSION, PRODUCT_NAME, COMPANY, progress_bar
+        from ui.tabs.tab_convergence import render_convergence_tab
+        from ui.components import (
+            render_header,
+            ordinal_percentile,
+            render_hero_card,
+            render_control_hint,
+            render_ticker,
+            render_section_header,
+            render_kpi_strip,
+            render_outcome_grid,
+            render_system_grid,
+            render_nav_brand,
+            render_warning_box,
+            render_top_bar,
+            render_notice_rail,
+            window_cutoff,
+        )
+        from ui import usage
+        from ui.desk import home_link, render_as_issued, target_link, universe_link
+        from ui.tabs.tab_mula import render_mula_tab
+        from ui.tabs.tab_swayam import render_swayam_tab
+        from ui.tabs.tab_diagnostics import render_diagnostics_tab
+        from ui.tabs.tab_data import render_data_tab
+        from ui.tabs.tab_precedent import render_precedent_tab
+        from ui.tabs.tab_universe import render_universe_tab
 
-# ── Pipeline ─────────────────────────────────────────────────────────────────
-from engines.mula import FairValueEngine
-from core.config import EPOCH
-from pipeline.prep import PrepError, config_for, fetch_window, log_report, prepare
-from pipeline.freshness import freshness
-from pipeline.run import run_prepared
-from pipeline import address, ledger, results
-from pipeline.verdict import breadth_at, compute_verdict, mula_asof, swayam_asof
+        # ── Data ─────────────────────────────────────────────────────────────────────
+        from data.fetcher import fetch_ohlcv, fetch_commodity_dataset, fetch_stock_target_series
+        from data.universe import resolve_stock_symbol
+        from data import store as data_store
 
-# ── Logger & Config ──────────────────────────────────────────────────────────
-from core.logger_config import console, capture_library_output, route_logging
-from core.config import (ALL_TARGETS, TARGET_CATEGORIES, is_stock_target,
-                         TIMEFRAME_TRADING_DAYS, FREEFORM_STOCK_CATEGORIES,
-                         register_stock_target)
+        # ── Pipeline ─────────────────────────────────────────────────────────────────
+        from engines.mula import FairValueEngine
+        from core.config import EPOCH
+        from pipeline.prep import PrepError, config_for, fetch_window, log_report, prepare
+        from pipeline.freshness import freshness
+        from pipeline.run import run_prepared
+        from pipeline import address, ledger, results
+        from pipeline.verdict import breadth_at, compute_verdict, mula_asof, swayam_asof
+
+        # ── Logger & Config ──────────────────────────────────────────────────────────
+        from core.logger_config import console, capture_library_output, route_logging
+        from core.config import (ALL_TARGETS, TARGET_CATEGORIES, is_stock_target,
+                                 TIMEFRAME_TRADING_DAYS, FREEFORM_STOCK_CATEGORIES,
+                                 register_stock_target)
 
 
 # ─── Per-config result cache ─────────────────────────────────────────────────
@@ -1064,18 +1068,12 @@ def main():
         )
         render_notice_rail(_notices)
 
-    _broken: dict = st.session_state.setdefault("_broken_page", {})
-    _broken.pop("now", None)
-
     def _safe_render(name, render_fn):
         """Render a page's content; a failure says which page and why."""
         try:
             render_fn()
         except Exception as e:                       # noqa: BLE001 - one page, not the app
-            if _broken.get("page") != (name, str(e)):        # the place once, not on every click
-                logging.getLogger("pipeline").exception("%s could not be drawn", name)
-            _broken["page"] = (name, str(e))
-            _broken["now"] = f"{type(e).__name__}: {e}"
+            usage.broken(name, e)
             render_warning_box(title=f"{name} could not be drawn", content=str(e))
 
     # ─── App shell — one real page per analytical surface (st.navigation).
@@ -1203,7 +1201,7 @@ def main():
     _watch_back(st.session_state["_address"])
 
     _render_footer()
-    _opened(current.title, since, _broken.get("now", ""), target=active_target)
+    _opened(current.title, since, target=active_target)
 
 
 if __name__ == "__main__":

@@ -225,6 +225,17 @@ class StepHandle:
         self.status, self.result = "fail", result
 
 
+#: A link in an error's text can be a private sheet's, or carry a key: only its host is written.
+_LINK = re.compile(r"(https?://[^\s/\x1b\"'<>|)?]+)[^\s\x1b\"'<>|)]*")
+_LINK_PATH = re.compile(r"(with url: )[^\s\x1b]+")
+
+
+def _without_links(text: str) -> str:
+    if "http" not in text and "with url: " not in text:
+        return text
+    return _LINK_PATH.sub(r"\1…", _LINK.sub(r"\1/…", text))
+
+
 class ConsoleOutput:
     """Styled, sectioned terminal output for one app's runs.
 
@@ -319,7 +330,7 @@ class ConsoleOutput:
         if buf is not None:
             buf.append((message, end))
             return
-        text = f"{message}{end}"
+        text = _without_links(f"{message}{end}")
         plain = strip_ansi(text)
         with self._lock:
             self._written += 1
@@ -782,6 +793,13 @@ class ConsoleLogHandler(logging.Handler):
 LIBRARY_LOGGERS = ("yfinance", "py.warnings", "urllib3", "peewee", "curl_cffi", "nsepython")
 
 
+def _drop_old_handlers(lg: logging.Logger) -> None:
+    """Take off the handler of a former reading of this file (the app was updated while open): each line stood twice."""
+    for h in list(lg.handlers):
+        if type(h).__name__ == ConsoleLogHandler.__name__ and type(h) is not ConsoleLogHandler:
+            lg.removeHandler(h)
+
+
 def capture_library_output(out: ConsoleOutput | None = None,
                            names: tuple[str, ...] = LIBRARY_LOGGERS) -> None:
     """Route third-party loggers and Python warnings into the console, once per process."""
@@ -789,6 +807,7 @@ def capture_library_output(out: ConsoleOutput | None = None,
     logging.captureWarnings(True)
     for n in names:
         lg = logging.getLogger(n)
+        _drop_old_handlers(lg)
         if any(isinstance(h, ConsoleLogHandler) for h in lg.handlers):
             continue
         lg.addHandler(ConsoleLogHandler(out, logging.WARNING, library=True))
@@ -809,6 +828,7 @@ def route_logging(out: ConsoleOutput | None = None, names: tuple[str, ...] = ("d
     h._routed_names = tuple(names)  # type: ignore[attr-defined]
     for n in names:
         lg = logging.getLogger(n)
+        _drop_old_handlers(lg)
         if any(isinstance(x, ConsoleLogHandler) and x.out is out and not x.library for x in lg.handlers):
             continue
         lg.addHandler(h)

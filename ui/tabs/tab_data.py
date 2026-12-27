@@ -44,7 +44,7 @@ def build_record(ts: pd.DataFrame) -> pd.DataFrame:
         "Price": "Price", "FairValue": "Fair value", "FairValueLo": "Fair value lo (95%)",
         "FairValueHi": "Fair value hi (95%)", "PctMispricing": "Gap %", "FVO": "Oscillator σ",
         "Regime": "Valuation", "ModelSpread": "Model spread bps", "XSConsistency": "Cross-section",
-        "MRProb": "P(price-side reversion)", "MulaKappa": "κ̂ (price-side)",
+        "MRProb": "P(price-side reversion)", "MulaKappa": "κ (price-side)",
         "MulaDriftPct": "ECM drift %", "MulaSdPct": "ECM drift SD %",
         "OversoldBreadth": "Windows cheap %", "OverboughtBreadth": "Windows rich %",
         "ConvictionBounded": "Window agreement", "Provisional": "Provisional", "Valid": "Valued",
@@ -111,7 +111,7 @@ def render_data_tab(ts_filtered, ts, active_target):
     view = shown.iloc[::-1].copy()                 # newest first
     for col in view.columns:
         if pd.api.types.is_float_dtype(view[col]):
-            view[col] = view[col].round(4 if col in ("κ̂ (price-side)",) else 2)
+            view[col] = view[col].round(4 if col in ("κ (price-side)",) else 2)
     if search_term:
         mask = view.astype(str).apply(
             lambda c: c.str.contains(search_term, case=False, na=False)).any(axis=1)

@@ -71,7 +71,7 @@ TOOLTIPS = {
     ),
     "reversion": (
         "Does PRICE move to close the gap? The error-correction layer regresses each day's "
-        "price change on yesterday's gap. κ̂ > 0 means price moves toward fair value; this is "
+        "price change on yesterday's gap. κ > 0 means price moves toward fair value; this is "
         "the probability that it does, from the coefficient's own uncertainty. It matters "
         "because a gap can also close by fair value moving to price, which is not a trade. "
         "The subtext shows how past gaps on this target actually closed: the share of the "
@@ -301,7 +301,7 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon, read: dict | 
     The valuation regression says where fair value is; it cannot say whether
     price goes there. That is what the error-correction layer measures, on
     differenced data where fast memories are legitimate: the response of each
-    day's price change to yesterday's gap (κ̂), and a pooled contest between
+    day's price change to yesterday's gap (κ), and a pooled contest between
     a valuation-led, a momentum-led and a full forecast of the price change,
     weighted by their own discounted predictive likelihood.
     """
@@ -320,7 +320,7 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon, read: dict | 
     c1, c2, c3 = st.columns(3, gap="small")
     with c1:
         render_metric_card(
-            "Price-Side κ̂", f"{kappa:+.4f}/d" if kappa is not None else "—",
+            "Price-Side κ", f"{kappa:+.4f}/d" if kappa is not None else "—",
             "Response of each day's price change to yesterday's gap. Positive = price "
             "moves toward fair value.",
             # A fitted coefficient, not an outcome: the measured closing is beside it.

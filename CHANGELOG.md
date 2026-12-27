@@ -28,6 +28,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.15.3] — 2026-12-27
+### Fixed
+- **Section titles are drawn at the weight they were made for.** They asked for 650, which was not loaded, and came out as 700.
+- **₹, ▲ ▼, ≈, → and the name in Devanagari look the same on every device**, on the page and in tables. Neither face's usual files have them, so each device drew its own.
+- The estimated κ is written κ. Its hat was a sign no font here has.
+- **The family skill** checks both: every weight is loaded, and every sign has a face.
+
 ## [3.15.2] — 2026-12-27
 ### Fixed
 - An error or a warning has no coloured edge, like the other messages. Four kinds had kept theirs.

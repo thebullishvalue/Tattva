@@ -128,7 +128,7 @@ def render_desk(theme: str = "Paper", key: str = "desk") -> bool:
         "The Last Close",
         f"Every target's Read at the close of {s['date']:%d %b %Y}, as the nightly run issued it, "
         "cheapest first. Choose a name to open it on today's prices.",
-        icon="grid", accent="accent")
+        icon="globe", accent="accent")
     moved = list(b.loc[b["changed"], "target"])
     counted = (f"of {s['n']} targets" if s["priced"] == s["n"]
                else f"of {s['priced']} targets with a new price")

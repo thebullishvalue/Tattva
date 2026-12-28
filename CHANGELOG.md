@@ -9,6 +9,10 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.21.2] — 2026-12-28
+### Changed
+- **Universe has a globe for its icon**, in the rail and on its page. Its four squares looked like Overview's, right above it.
+
 ## [3.21.1] — 2026-12-28
 ### Fixed
 - **A typed fund is no longer valued against the thing it tracks.** 3.21.0 left out a fund's own column, but GLD was still valued against gold

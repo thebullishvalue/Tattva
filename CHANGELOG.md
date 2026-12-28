@@ -9,6 +9,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.22.1] — 2026-12-28
+### Fixed
+- **The note behind the small ? on a card is whole.** On a phone the left card's note ran up to 79px off the page, and
+  on a desk some went under the sidebar. A note is now a little wider than its card, wherever the card stands.
+
+---
+
 ## [3.22.0] — 2026-12-28
 Every word on every page was read beside the code that makes the figure. No figure, call or kept Read changes.
 

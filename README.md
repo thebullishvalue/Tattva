@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.20.1-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.21.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -89,16 +89,16 @@ there once a session, after every market has closed.
 ## The Record
 
 <!-- record:start -->
-Generated 2026-12-27 by `studies/pooled_record.py` from a panel through 2026-12-24 (fingerprint `d8cb46955995`). 26 targets, 10 sessions, entered 1 session after the claim. *Hit vs base* is the share of claims that made money against the share the same direction made on any day; *t* is the mean return in excess of always holding that direction, over its standard error: the smaller of the pooled and the date-clustered one, which is the one the licence reads.
+Generated 2026-12-28 by `studies/pooled_record.py` from a panel through 2026-12-24 (fingerprint `d8cb46955995`). 26 targets, 10 sessions, entered 1 session after the claim. *Hit vs base* is the share of claims that made money against the share the same direction made on any day; *t* is the mean return in excess of always holding that direction, over its standard error: the smaller of the pooled and the date-clustered one, which is the one the licence reads.
 
 | Asset class | Claims | All claims | Buy claims | Sell claims |
 |---|---|---|---|---|
-| **All targets** | 42,349 | 48.2% vs 49.1% · t -0.41 | 53.8% vs 55.3% · t -0.64 | 43.6% vs 44.0% · t +0.07 |
-| Commodities | 11,065 | 50.8% vs 49.5% · t +0.67 | 54.9% vs 53.8% · t +0.09 | 47.3% vs 45.9% · t +0.79 |
-| Currencies | 3,504 | 49.6% vs 49.5% · t -0.09 | 52.3% vs 52.9% · t -0.06 | 47.7% vs 47.1% · t -0.29 |
-| Crypto | 8,872 | 49.2% vs 49.8% · t -1.81 | 48.1% vs 49.3% · t -1.09 | 50.3% vs 50.4% · t -0.84 |
-| Indian equities | 13,694 | 45.3% vs 48.6% · t -0.97 | 54.6% vs 58.8% · t -0.73 | 38.7% vs 41.2% · t -0.65 |
-| US equities | 5,214 | 47.7% vs 48.3% · t +0.53 | 61.5% vs 63.3% · t +0.17 | 37.0% vs 36.6% · t +0.60 |
+| **All targets** | 41,916 | 48.1% vs 49.5% · t -0.36 | 54.2% vs 55.3% · t -0.16 | 42.5% vs 44.1% · t -0.35 |
+| Commodities | 11,054 | 50.0% vs 49.7% · t +0.59 | 54.5% vs 53.8% · t +0.12 | 46.0% vs 45.9% · t +0.55 |
+| Currencies | 3,399 | 52.1% vs 49.7% · t +0.66 | 54.5% vs 52.7% · t +0.38 | 49.9% vs 46.9% · t +0.29 |
+| Crypto | 8,703 | 49.3% vs 49.7% · t -2.08 | 49.0% vs 49.1% · t -0.79 | 49.7% vs 50.5% · t -1.09 |
+| Indian equities | 13,637 | 44.6% vs 49.7% · t -1.33 | 54.1% vs 58.9% · t -0.60 | 36.0% vs 41.3% · t -1.43 |
+| US equities | 5,123 | 49.0% vs 48.4% · t +0.81 | 63.9% vs 63.2% · t +0.40 | 37.1% vs 36.5% · t +0.60 |
 
 <!-- record:end -->
 
@@ -162,6 +162,7 @@ docs/               the audit and directive this release implements
 | [Pre-registration](studies/PREREGISTRATION.md) | The candidate study, fixed before it was run |
 | [Resolution directive](docs/RESOLUTION_DIRECTIVE.md) | The audit the current release implements |
 | [Implementation notes](docs/IMPLEMENTATION_NOTES.md) | Where the build departed from the directive, and what is left |
+| [Third audit](docs/THIRD_AUDIT_2026_12.md) | The mathematics checked against known answers, and what was wrong |
 | [Changelog](CHANGELOG.md) | Every release, newest first |
 
 ## The Pragyam Family

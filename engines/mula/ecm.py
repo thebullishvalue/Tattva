@@ -14,7 +14,7 @@ is going anywhere. This module asks the price-side question directly.
 1. THE ECM READ. Engle & Granger (1987): if ``z`` is an equilibrium gap that
    price responds to, then
 
-       Δp_t = a + b · z_{t-1} + e_t ,      b < 0
+       Δp_t = a + b · z_{t-1-lag} + e_t ,      b < 0
 
    and ``κ̂ = -b`` is the share of the gap price closes per session. Regressing
    the DIFFERENCED target on the lagged LEVEL gap identifies ``b`` with fast
@@ -28,11 +28,21 @@ is going anywhere. This module asks the price-side question directly.
      MulaHalfLife  ln2 / -ln(1-κ̂): how long price alone would take to close
                    half the gap, if fair value stood still. NaN when κ̂ ≤ 0.
 
+   WHICH SESSION THE GAP IS DATED. The panel's row for a session holds closes
+   from markets that shut after the target did (New York after Mumbai), so part
+   of the gap at t is news the target has not traded yet, and its next session
+   catches up with it. A call is entered at the NEXT close (``EXECUTION_LAG``),
+   after that catch-up, so the gap is dated ``1 + EXECUTION_LAG`` sessions back
+   like every grade in the system. Regressing on z_{t-1}, as this layer did
+   until 3.21.0, counted the catch-up as price closing the gap: USD/INR's
+   coefficient had t = 5.0 there and 0.5 one session later, Nifty 50's 2.3 and
+   -0.4, the S&P 500's 3.0 and 0.5 (audit, 28 Dec 2026).
+
 2. THE IMPLIED MOVE. If the gap persists as ``E[z_{t+k}] = φ_z^k z_t`` (φ_z is
    the gap's own AR(1) coefficient, estimated in ``valuation.py``), the
-   expected price change over the next h sessions is
+   expected price change over the h sessions after entry is
 
-       E[p_{t+h} - p_t | z_t] = b · z_t · Σ_{k<h} φ_z^k
+       E[p_{t+lag+h} - p_{t+lag} | z_t] = b · z_t · Σ_{k<h} φ_z^k
 
    — MulaDriftPct, in percent, signed like the move itself (negative when the
    asset is rich and price reverts). MulaSdPct is the h-session predictive SD
@@ -49,9 +59,9 @@ is going anywhere. This module asks the price-side question directly.
 3. EXPERT POOLING. Three forecast families for Δp_t, combined by exponentially
    discounted cumulative one-step log predictive density (Geweke & Amisano
    2011):
-       VALUATION-led : {1, z_{t-1}}
-       MOMENTUM-led  : {1, r_{t-1}}          (r = one-session log return)
-       FULL          : {1, z_{t-1}, Δz_{t-1}, r_{t-1}}
+       VALUATION-led : {1, z}
+       MOMENTUM-led  : {1, r}                (r = one-session log return)
+       FULL          : {1, z, Δz, r}         (all dated t-1-lag)
    WValuation + WFull — the weight on every design that lets the gap move
    price — is the honest answer to "is valuation informative today?": learned
    forward, never persisted, never refitted on history. Each family is scored
@@ -61,7 +71,7 @@ is going anywhere. This module asks the price-side question directly.
 
 Each family is a discounted-DLM bank over a grid of memories, so coefficients
 are time-varying with data-selected adaptation and every one-step predictive
-is Student-t. All regressors are dated t-1; everything published at t uses
+is Student-t. All regressors are dated t-1-lag; everything published at t uses
 data through t and nothing later.
 """
 
@@ -73,6 +83,7 @@ import numpy as np
 import pandas as pd
 
 from analytics.causal import DynamicModelAverage, EWMA, norm_cdf_scalar
+from core.config import EXECUTION_LAG
 from .valuation import _mix_ll
 
 #: Memory of the internal scale trackers (≈ 2 years).
@@ -166,7 +177,8 @@ class MulaLayer:
              z_now: float, phi_z: float) -> None:
         """Absorb one session and publish the read as of its close.
 
-        ``z_lag``, ``dz_lag``, ``r_lag`` are dated t-1; ``dp_now`` is Δp_t;
+        ``z_lag``, ``dz_lag``, ``r_lag`` are the regressors as they stood when a
+        position covering this session was called (``ecm_read``); ``dp_now`` is Δp_t;
         ``z_now`` is today's gap (the one the h-session projection starts
         from) and ``phi_z`` the gap's persistence estimated through t.
         """
@@ -189,7 +201,7 @@ class MulaLayer:
         f_full = np.array([1.0, z_lag / sz, dzs, r_lag / sr])
         y_std = dp_now / sp
 
-        # One-step predictives of Δp_t, from data through t-1.
+        # Predictives of Δp_t, from regressors dated before it.
         preds, vars_ = np.empty(3), np.empty(3)
         ll = np.empty(3)
         for i, (fam, f) in enumerate(((self.val, f_val), (self.mom, f_mom),
@@ -252,3 +264,32 @@ class MulaLayer:
     def frame(self, index: pd.Index) -> pd.DataFrame:
         return pd.DataFrame({k: pd.Series(v[:len(index)], index=index)
                              for k, v in self.out.items()})
+
+
+def ecm_read(y: np.ndarray, z: np.ndarray, phi: np.ndarray, absorb: np.ndarray | None = None,
+             horizon: int = 10, lag: int = EXECUTION_LAG) -> pd.DataFrame:
+    """Step the layer over a log price ``y`` and its gap ``z``, session by session.
+
+    Only sessions marked in ``absorb`` with a finite price and gap are stepped.
+    Δp of each is regressed on the gap as it stood ``1 + lag`` published
+    sessions earlier, which skips the move into the entry close (module
+    docstring, "WHICH SESSION THE GAP IS DATED").
+    """
+    n, back = len(y), 1 + max(int(lag), 0)
+    layer = MulaLayer(horizon=horizon)
+    rows: list[int] = []                 # absorbed rows, oldest first
+    dps: list[float] = []                # the price change into each of them
+    for t in range(n):
+        if not ((absorb is None or absorb[t]) and np.isfinite(y[t]) and np.isfinite(z[t])):
+            layer.skip()
+            continue
+        dp = y[t] - y[rows[-1]] if rows else np.nan
+        if len(rows) < back:
+            layer.skip()
+        else:
+            i = rows[-back]
+            dz = z[i] - z[rows[-back - 1]] if len(rows) > back else np.nan
+            layer.step(z[i], dz, dps[-back], dp, z[t], phi[t])
+        rows.append(t)
+        dps.append(dp)
+    return layer.frame(pd.RangeIndex(n))

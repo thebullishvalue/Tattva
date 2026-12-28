@@ -194,15 +194,21 @@ class _CorrMemory:
 
     @property
     def t_eff(self) -> float:
-        """Effective sample size implied by the weights actually accumulated.
+        """Effective sample size of the weights actually accumulated (Kish).
 
-        1/(1-lambda) is the asymptotic effective sample size of an
-        exponentially weighted estimator; multiplying by the accumulated
-        weight fraction handles the transient at the start of the record,
-        where the estimator has seen far less than that.
+        ``(sum w)^2 / sum w^2`` for the weights ``lambda^i``: after n steps that
+        is ``(1+lam)/(1-lam) * W/(2-W)`` with ``W = 1 - lam^n`` the accumulated
+        weight, which is n while n is small and (1+lam)/(1-lam) in the limit.
+
+        It used to be ``1/(1-lam)``, the SUM of the weights and half their
+        effective size, so the noise edge sat well above the noise: on 186
+        shuffled return series the largest eigenvalue was 2.92 / 2.30 / 1.92 at
+        the three memories, the edge 4.04 / 2.94 / 2.27, and with this formula
+        2.94 / 2.27 / 1.84 (audit, 28 Dec 2026). Real factors between the two
+        were being discarded as noise.
         """
-        cap = 1.0 / max(1.0 - self.lam, EPS)
-        return float(min(max(self.wbar * cap, 1.0), cap))
+        cap = (1.0 + self.lam) / max(1.0 - self.lam, EPS)
+        return float(min(max(cap * self.wbar / (2.0 - self.wbar), 1.0), cap))
 
 
 def _clip_spectrum(C: np.ndarray, t_eff: float,

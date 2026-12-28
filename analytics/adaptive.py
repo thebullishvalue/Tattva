@@ -158,10 +158,10 @@ class OnlineSkillWeights:
     """
 
     __slots__ = ("names", "_abar", "_wsum", "_wsq", "lam", "floor", "kappa",
-                 "_n_scored")
+                 "overlap", "_n_scored")
 
     def __init__(self, names: list[str], halflife: float = 252.0,
-                 floor: float = 0.02, kappa: float = 0.5) -> None:
+                 floor: float = 0.02, kappa: float = 0.5, overlap: int = 1) -> None:
         self.names = list(names)
         self._abar = np.zeros(len(self.names))   # discounted MEAN agreement
         self._wsum = 0.0                          # sum of discount weights
@@ -169,12 +169,16 @@ class OnlineSkillWeights:
         self.lam = math.exp(-math.log(2.0) / max(float(halflife), 1.0))
         self.floor = float(floor)
         self.kappa = float(kappa)
+        #: Rounds that share one outcome window. Scored daily on h-session moves,
+        #: h rounds in a row see almost the same move and are one observation.
+        self.overlap = max(1, int(overlap))
         self._n_scored = 0
 
     @property
     def effective_obs(self) -> float:
-        """Kish effective sample size of the discounted evidence."""
-        return float(self._wsum ** 2 / self._wsq) if self._wsq > EPS else 0.0
+        """Kish effective sample size of the discounted evidence, counting one
+        independent observation per ``overlap`` rounds."""
+        return float(self._wsum ** 2 / self._wsq) / self.overlap if self._wsq > EPS else 0.0
 
     def weights(self) -> np.ndarray:
         """Current weights — a function of evidence absorbed so far only."""

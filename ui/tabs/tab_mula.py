@@ -71,7 +71,8 @@ TOOLTIPS = {
     ),
     "reversion": (
         "Does PRICE move to close the gap? The error-correction layer regresses each day's "
-        "price change on yesterday's gap. κ > 0 means price moves toward fair value; this is "
+        "price change on the gap as it stood when a position covering that day would have been "
+        "called, two sessions before. κ > 0 means price moves toward fair value; this is "
         "the probability that it does, from the coefficient's own uncertainty. It matters "
         "because a gap can also close by fair value moving to price, which is not a trade. "
         "The subtext shows how past gaps on this target actually closed: the share of the "
@@ -597,7 +598,7 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
     render_section_header(
         "Error Correction — Does Price Close the Gap?",
         "A stationary gap is not yet a trade: it can close by fair value moving to price. This "
-        "is the price-side read — how today's price change responds to yesterday's gap, and "
+        "is the price-side read — how price moves after a call could have been entered, and "
         "which forecast family has actually predicted it.",
         icon="crosshair", accent="violet",
     )

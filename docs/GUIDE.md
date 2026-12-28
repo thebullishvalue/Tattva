@@ -23,7 +23,10 @@ percentile of its own history beside it.
 **A stationary gap is not yet a trade.** A gap closes when either side moves,
 and most of the closing is fair value moving to price. The reversion reading is
 therefore the price-side error-correction coefficient: each session's price
-change regressed on the previous gap.
+change regressed on the gap as it stood when a position covering that session
+would have been called. Regressed on the previous session's gap, as it was until
+3.21.0, it also counted a market catching up overnight with news from markets
+that close after it, which no call entered at the next close can capture.
 
 **The panel is ragged on purpose.** A predictor that lists later keeps its
 leading gaps and joins the cross-section when its own print count allows. No

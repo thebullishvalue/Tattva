@@ -12,25 +12,15 @@ import numpy as np
 import pandas as pd
 
 from analytics.causal import OnlineAR1
-from engines.mula.ecm import MulaLayer
+from engines.mula.ecm import ecm_read
 
 
 def _run(p, z, h=10):
-    layer, ar = MulaLayer(horizon=h), OnlineAR1(halflife=504.0)
-    last = prev = None
-    last_dp = np.nan
+    ar, phi = OnlineAR1(halflife=504.0), np.full(len(p), np.nan)
     for t in range(len(p)):
         ar.update(z[t])
-        phi = ar.solve()[0]
-        if last is None:
-            layer.skip()
-        else:
-            dp = p[t] - p[last]
-            dz = (z[last] - z[prev]) if prev is not None else np.nan
-            layer.step(z[last], dz, last_dp, dp, z[t], phi)
-            last_dp = dp
-        prev, last = last, t
-    return layer.frame(pd.RangeIndex(len(p)))
+        phi[t] = ar.solve()[0]
+    return ecm_read(p, z, phi, horizon=h)
 
 
 def _worlds(seed=0, T=3000, phi=0.95):

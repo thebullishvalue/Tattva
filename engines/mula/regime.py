@@ -114,7 +114,10 @@ class _HMM:
         joint = pred * b
         tot = float(joint.sum())
         if tot <= EPS or not np.isfinite(tot):
-            return {"alpha": self.alpha.copy(), "pred": pred, "loglik": 0.0}
+            # A model that gave this observation no mass is scored as such: a 0.0
+            # here ranked it above models that explained the session.
+            self.loglik = math.log(max(tot, 1e-300) if np.isfinite(tot) else 1e-300) + offset
+            return {"alpha": self.alpha.copy(), "pred": pred, "loglik": self.loglik}
         alpha_new = joint / tot
         self.loglik = math.log(max(tot, 1e-300)) + offset
 

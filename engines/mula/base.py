@@ -86,7 +86,7 @@ from analytics.utils import (
 )
 
 from .ecm import COLUMNS as ECM_COLUMNS
-from .ecm import MulaLayer
+from .ecm import ecm_read
 from .valuation import (BURN_IN, MIN_PRINTS, PANEL_MIN_COVERAGE, PANEL_MIN_PRINTS,
                         SESSION_SPARSE_FRACTION,
                         VALUATION_DELTAS, MarketValuationEngine)
@@ -882,7 +882,7 @@ class MulaEngine:
         self.ts_data["Regime"] = [valuation_state(v) for v in self.ts_data["FVO"].to_numpy(dtype=float)]
 
     def _compute_error_correction(self, series: pd.DataFrame) -> None:
-        """Run the price-side ECM read (``ecm.MulaLayer``) over the published gap.
+        """Run the price-side ECM read (``ecm.ecm_read``) over the published gap.
 
         The layer is stepped ONLY on sessions that carry a valuation (``Valid``
         or today's ``Provisional`` row). A withheld holiday has a carried price
@@ -891,6 +891,8 @@ class MulaEngine:
         days the gap is least real. A skipped session simply does not happen
         from the regression's point of view: the next published session's
         Δp and lagged regressors are taken against the previous PUBLISHED one.
+        The regressors are the ones a position entered ``EXECUTION_LAG`` sessions
+        after a Read could have used (``ecm.ecm_read``).
 
         Publishes MulaKappa / MulaRevProb / MulaHalfLife / MulaDriftPct /
         MulaSdPct / WValuation / WMomentum / WFull, and from them:
@@ -913,22 +915,7 @@ class MulaEngine:
             phi = pd.to_numeric(series["gap_phi"], errors="coerce").to_numpy(dtype=np.float64)
             absorb = (self.ts_data["Valid"].to_numpy(dtype=bool)
                       | self.ts_data["Provisional"].to_numpy(dtype=bool))
-            layer = MulaLayer(horizon=self.horizon)
-            last = prev = None            # newest / second-newest absorbed rows
-            last_dp = np.nan
-            for t in range(n):
-                if not (absorb[t] and np.isfinite(y[t]) and np.isfinite(z[t])):
-                    layer.skip()
-                    continue
-                if last is None:
-                    layer.skip()
-                else:
-                    dp = y[t] - y[last]
-                    dz_lag = (z[last] - z[prev]) if prev is not None else np.nan
-                    layer.step(z[last], dz_lag, last_dp, dp, z[t], phi[t])
-                    last_dp = dp
-                prev, last = last, t
-            frame = layer.frame(pd.RangeIndex(n))
+            frame = ecm_read(y, z, phi, absorb, horizon=self.horizon).set_axis(pd.RangeIndex(n))
             cols = {c: frame[c].to_numpy(dtype=np.float64) for c in ECM_COLUMNS}
         except Exception:                                    # pragma: no cover
             log.exception("Mūla error-correction read failed; publishing the valuation without it")

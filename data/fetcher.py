@@ -1214,9 +1214,9 @@ def _fetch_panel(
                 # The short pull stands, without the rescaled series: they are
                 # carried from the archive, one scale throughout, and named; the
                 # next run tries the whole window again.
-                keep = live.attrs
+                live_attrs = live.attrs
                 live = live.drop(columns=[c for c in rescaled if c in live.columns])
-                live.attrs = keep
+                live.attrs = live_attrs
                 rescaled = {}
     if live is None and arch.empty:
         return None, err

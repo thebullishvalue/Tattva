@@ -60,7 +60,9 @@ def calculate_msf(
 ) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
     """Calculate Market Strength Factor from OHLCV data.
 
-    Combines four orthogonal components:
+    Combines three readings (momentum; structure, which averages the
+    microstructure and trend composites; flow). They are built from the same
+    bars and overlap; they are not independent of one another:
     - **Momentum**: Rate of change z-score
     - **Microstructure**: Volume-weighted direction vs impact
     - **Trend**: Multi-timeframe composite (trend diff + momentum accel
@@ -535,7 +537,7 @@ def view_skill_weights(
     # was right under the system's reading (IC(osc, fwd10) = -0.73) was weighted
     # 0.52 and the one that was wrong (+0.49) 1.48: the learner was promoting
     # exactly the views the aggregate should have been discounting.
-    skill = OnlineSkillWeights(names, halflife=halflife, floor=floor)
+    skill = OnlineSkillWeights(names, halflife=halflife, floor=floor, overlap=h)
     n = len(names)
     W = np.empty((len(idx), n), dtype=np.float64)
     for t in range(len(idx)):

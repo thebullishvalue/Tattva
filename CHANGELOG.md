@@ -9,6 +9,24 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.21.0] — 2026-12-28
+A third audit, of the mathematics: `docs/THIRD_AUDIT_2026_12.md`. **Published valuations change**: the word (cheap, fair, rich) differs
+on about 26% of past sessions. No side of any asset class is licensed, before or after.
+
+### Fixed
+- **Factors that were real were being dropped as noise.** The noise edge used half the true effective sample size, so it sat about a third
+  too high. Checked on shuffled returns, it now lands on the largest eigenvalue noise produces.
+- **P(price-side reversion) no longer counts moves made before a call could be entered.** Most of the reversion shown for USD/INR, the
+  Nifty indices and the US indices was the next session catching up with markets that close later. Readings of 80% or more fall from 10%
+  of sessions to 5%.
+- **Precedent matches on all of its features.** The distance depended on each feature's units, so breadth and the oscillator decided the
+  match and momentum, volatility and reversion speed barely counted. Its printed skill is now that of the matcher shown.
+- **A fund typed as a stock is no longer valued against itself.** 131 US funds that can be typed, such as TLT and XLK, are also inputs.
+- Swayam's view weights counted ten overlapping outcomes as ten separate ones, so they moved too far on too little.
+- The regime filter scored a model that could not explain a session above models that could.
+- The reversion equilibrium estimate was scaled wrongly for slow gaps. No page prints it.
+- A closing-run poll that must not save could save, when a rescaled series could not be read again in full.
+
 ## [3.20.1] — 2026-12-28
 ### Fixed
 - **An update no longer breaks a page that is open.** Streamlit dropped the app's code file by file while pages were still

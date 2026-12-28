@@ -526,6 +526,26 @@ def test_a_rescaled_series_is_carried_on_its_old_scale_when_the_whole_window_fai
     assert "Gold" in df.attrs["archive"]["carried"]
 
 
+def test_a_poll_that_must_not_save_does_not_save_after_a_failed_rescale_pull(gh, order, monkeypatch):
+    # The closing run polls with keep=False. A local named ``keep`` used to
+    # overwrite that on this path, so the poll was written to the record.
+    p = _panel(days=60)
+    store.save("panel", p.iloc[:-1], background=False, seen=pd.Timestamp("2026-12-01", tz="UTC"))
+    _restart(gh)
+    split = p.copy()
+    split["Gold"] = split["Gold"] / 2.0
+    short = pd.Timestamp(p.index[-1]) - pd.Timedelta(days=40)
+
+    def pull(start, end, force=False):
+        return (_live(split[split.index >= pd.Timestamp(start)]), None) if pd.Timestamp(start) > short else (None, "429")
+    monkeypatch.setattr(fetcher, "_assemble_dataset", pull)
+    monkeypatch.setattr(fetcher, "ARCHIVE_OVERLAP_DAYS", 30)
+    saved = []
+    monkeypatch.setattr(store, "save", lambda *a, **k: saved.append(a))
+    df, _ = fetcher._fetch_panel(p.index[0], p.index[-1], keep=False)
+    assert df is not None and not saved
+
+
 # ── Source errors: a print that jumps and snaps straight back ─────────────
 
 def _walk(days=300, cols=("A", "B", "C", "D", "E"), seed=7):

@@ -63,7 +63,6 @@ def ornstein_uhlenbeck_estimate(
         return 0.05, float(np.mean(x)), max(float(np.std(x)), 1e-6)
 
     a = (n * sxy - sx * sy) / denom
-    b = (sy * sxx - sx * sxy) / denom
     a = np.clip(a, 1e-6, 0.999)
 
     # Kendall (1954, Biometrika 41) / Orcutt & Winokur (1969) first-order bias
@@ -82,6 +81,10 @@ def ornstein_uhlenbeck_estimate(
         a_corrected = a + (1 + 3 * a) / n
 
     a = np.clip(a_corrected, 0.0, 0.999)
+    # The intercept that goes with the corrected slope: the line still passes
+    # through the means. Keeping the uncorrected one scaled the equilibrium by
+    # (1 - a_ols) / (1 - a), e.g. 0.077 for a true 0.05 at a = 0.995, n = 2400.
+    b = (sy - a * sx) / n
 
     theta = -np.log(a) / dt if a > 1e-6 else 0.05
     mu = b / (1 - a) if abs(1 - a) > 1e-6 else float(np.mean(x))

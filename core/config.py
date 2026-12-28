@@ -12,11 +12,11 @@ asset class's default (`CLASS_CONFIG_DEFAULTS`) plus the few values in
 
 # Single source of truth for the app version — ui/theme.py imports these (do not
 # redefine elsewhere; past drift between config and theme is why this is centralized).
-VERSION = "3.20.1"
+VERSION = "3.21.0"
 #: The first version whose valuations equal today's. Raise it to VERSION with any
 #: change that moves a published valuation: a board never shows a change between
 #: two Reads valued differently (``pipeline.desk``).
-VALUATION_SINCE = "3.17.0"
+VALUATION_SINCE = "3.21.0"
 PRODUCT_NAME = "Tattva"
 COMPANY = "@thebullishvalue"
 
@@ -625,6 +625,14 @@ def register_stock_target(display_name: str, ticker: str, market: str) -> None:
     STOCK_TARGET_MARKETS[display_name] = market
     excl = list(_INDEX_NAMES)
     excl += _INDIA_INDEX_ETFS if market == "india" else _US_INDEX_ETFS
+    # 131 of the panel's inputs are US funds anyone can type here (TLT, XLK).
+    # Such a target must not be valued against its own column; and a US equity
+    # fund is a basket like an index, rebuilt by its siblings, so it takes the
+    # index targets' exclusions too.
+    own = [n for n, t in {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF}.items() if t.upper() == ticker.upper()]
+    if any(n in _US_EQUITY_COMPLEX for n in own):
+        excl += _US_EQUITY_COMPLEX
+    excl = list(dict.fromkeys(excl + own))
     TARGET_EXCLUDED_PREDICTORS.setdefault(display_name, excl)
     # Per-instrument config from the asset-class stock config (India / US).
     INSTRUMENT_CONFIGS.setdefault(display_name, _dc_replace(

@@ -77,12 +77,21 @@ def _ledoit_wolf_shrinkage(S: np.ndarray, n: int) -> np.ndarray:
 def mahalanobis_distance_batch(features: np.ndarray, center: np.ndarray,
                                cov_matrix: np.ndarray) -> np.ndarray:
     """Mahalanobis distance: d_M = √((x−μ)ᵀ Σ⁻¹ (x−μ)).
-    Uses Ledoit-Wolf analytical shrinkage for a well-conditioned covariance
-    inverse, replacing ad-hoc diagonal regularization.
+
+    The CORRELATION matrix is shrunk (OAS), each feature first divided by its
+    own standard deviation, so the distance does not depend on the units a
+    feature is quoted in. Shrinking the raw covariance pulled every variance
+    toward the average one, and the features' variances span ten orders of
+    magnitude (breadth on ±100, realised volatility near 0.005): the pull was
+    nothing to breadth and multiplied volatility's variance by 800 to 86,000,
+    so the match ran on breadth and the oscillator and could not see momentum,
+    volatility or reversion speed (audit, 28 Dec 2026).
     """
-    diff = features - center
+    sd = np.sqrt(np.clip(np.diag(cov_matrix), 0.0, None))
+    sd = np.where(sd > 1e-12, sd, 1.0)
+    diff = (features - center) / sd
     n_samples = features.shape[0]
-    shrunk_cov = _ledoit_wolf_shrinkage(cov_matrix, n_samples)
+    shrunk_cov = _ledoit_wolf_shrinkage(cov_matrix / np.outer(sd, sd), n_samples)
     try:
         cov_inv = np.linalg.inv(shrunk_cov)
     except np.linalg.LinAlgError:
@@ -648,6 +657,7 @@ def analog_prediction_series(
     top_n: int = 40,
     step: int | None = None,
     gap: int | None = None,
+    purge: int | None = None,
     bandwidth: float = KERNEL_BANDWIDTH,
 ) -> pd.DataFrame:
     """What the matcher would have said at each past as-of date, using only
@@ -664,9 +674,12 @@ def analog_prediction_series(
         similarity, top 10 instead of 40, an unweighted median, a per-horizon
         Theiler gap). The skill printed beside a base rate has to be the skill
         of that base rate's estimator;
-      • ``gap`` defaults to ``max(mom_window, H)``; pass the live matcher's
-        ``max(mom_window, max(precedent horizons))`` to reproduce it exactly
-        (:func:`analog_skill_by_horizon` does).
+      • ``gap`` defaults to ``max(mom_window, H)`` and ``purge``, how many of the
+        newest rows are left out of the pool, to ``H + lag``; the live matcher
+        uses ``max(precedent horizons) + lag`` for both, and
+        :func:`analog_skill_by_horizon` passes it. (Until 3.21.0 the graded
+        matcher could pick states eleven sessions old, which the live one never
+        can: at 10 sessions its pool ran 50 sessions nearer to the day matched.)
 
     Columns: ``Date``; ``Predicted`` — the kernel-weighted median +H return
     (%); ``PositivePct`` — the kernel-weighted share of analogs that rose (the
@@ -686,6 +699,7 @@ def analog_prediction_series(
     lag = int(EXECUTION_LAG)
     step = int(step) if step else H
     gap = int(gap) if gap else max(int(mom_window), H, 1)
+    purge = max(int(purge or 0), H + lag)
     n = len(feat)
     F_all = feat[feature_cols].to_numpy(dtype=np.float64)
     price = feat["Price"].to_numpy(dtype=np.float64)
@@ -706,7 +720,7 @@ def analog_prediction_series(
     for t in as_of_grid:
         if not published[t]:
             continue                       # nothing was published for this state
-        pool_end = t + 1 - H - lag         # outcomes completed by t (p + lag + H <= t)
+        pool_end = t + 1 - purge           # outcomes completed by t (p + lag + H <= t)
         if pool_end < 30:
             continue
         pool_pos = np.flatnonzero(valid_row[:pool_end])
@@ -758,7 +772,7 @@ def analog_skill_by_horizon(
     Precedent page plots, so the read isn't pinned to a single horizon.
 
     For each ``H`` runs :func:`analog_prediction_series` with the LIVE
-    matcher's Theiler gap (``max(mom_window, max(hold_horizons))``) and scores
+    matcher's Theiler gap and pool (``max(hold_horizons) + lag``) and scores
     its completed, non-overlapping windows:
 
       ``ic``     — Spearman rank IC of the predicted median vs realized +H,
@@ -789,11 +803,12 @@ def analog_skill_by_horizon(
     from scipy.stats import spearmanr as _spearmanr
 
     out: dict[int, dict] = {}
-    gap = max(int(mom_window), int(max(hold_horizons)) if hold_horizons else 20)
+    purge = (int(max(hold_horizons)) if hold_horizons else 20) + int(EXECUTION_LAG)
+    gap = max(int(mom_window), purge)
     for h in (only if only is not None else hold_horizons):
         H = int(h)
         df = analog_prediction_series(
-            ts, target_col, H, mom_window=mom_window, top_n=top_n, gap=gap,
+            ts, target_col, H, mom_window=mom_window, top_n=top_n, gap=gap, purge=purge,
         )
         if df.empty:
             continue

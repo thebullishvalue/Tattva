@@ -172,7 +172,8 @@ def run_swayam(prep: PreparedPanel, ohlcv: pd.DataFrame | None, drivers: pd.Data
         return out
     console.section("Self-Referential View Bank")
     pool = list(drivers.columns)
-    cols = swayam_macro_columns(prep.target, pool)
+    copies = set(prep.report.get("copies") or ())
+    cols = [c for c in swayam_macro_columns(prep.target, pool) if c not in copies]
     console.item("Leakage guard", f"{len(pool) - len(cols)} drivers dropped (the target and its near-replicas)")
     members = default_swayam_members(cfg.swayam_lengths, cfg.swayam_roc_frac)
     console.item("Views (bank)", f"{len(members)} · timescale × information-set × mechanism")

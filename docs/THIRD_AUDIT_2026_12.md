@@ -19,7 +19,9 @@ used `1/(1−λ)`, half of it.
 | 504 | 1.92 | 2.27 | 1.84 |
 
 The typical number of factors goes from 12 to 14. The band still covers 95.0%
-of sessions. Where the asset-class blocks carry all the weight today, today's
+of sessions. The formula reads closed markets as a slightly shorter history; on the
+panel's real closures that puts the edge under 1% high, nearer to simulated noise
+than the exact value, so it stands. Where the asset-class blocks carry all the weight today, today's
 valuation does not change.
 
 **2. Reversion that happened before the entry.** The error-correction layer
@@ -54,9 +56,14 @@ it is right 52.2% of the time against 55.0% for drift, from 51.7% against 54.9%.
 
 **5. A typed fund valued against itself.** 131 US funds that can be typed as a
 stock are also panel inputs. A fund's own column is now excluded, and a US equity
-fund takes the index targets' exclusions. Its sister funds stay in for others: TLT
-is still explained by other Treasury funds (median gap 1.3%), so a small gap there
-says that the funds agree, not that Treasuries are fairly priced.
+fund takes the index targets' exclusions. A second pass (3.21.1) found the same
+fault in funds that are not inputs: GLD against gold futures, VOO against the S&P
+500's sectors. Any series whose five-session moves rank-correlate 0.95 or more
+with a typed symbol, over their first 504 sessions together, is now left out of
+its valuation. Of 42 symbols tried, 38 had the history to be valued; the
+tracking funds were caught and none of the 14 single stocks was (the closest, ExxonMobil with its sector,
+reads 0.92). Two trackers fall short of the line and keep their metal: CPER
+(copper) and GOLDBEES (gold in rupees).
 
 **6. Smaller.** Swayam's view weights counted overlapping ten-session outcomes as
 independent (net breadth moves 2.5 points on average, correlation 0.995 with

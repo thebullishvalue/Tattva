@@ -106,3 +106,34 @@ def test_a_refresh_clears_everything_a_page_shows_from_the_old_prices():
                 and getattr(n.targets[0], "id", "") == "_SESSION_RESULT_KEYS")
     named = {n.value for n in ast.walk(keys) if isinstance(n, ast.Constant)}
     assert {"engine_cache", "results_cache"} <= named
+
+
+def test_a_typed_fund_that_tracks_an_input_is_not_valued_against_it(monkeypatch):
+    from core import config
+    from pipeline import prep as P
+    for d in ("ALL_TARGETS", "STOCK_TARGET_MARKETS", "TARGET_EXCLUDED_PREDICTORS", "INSTRUMENT_CONFIGS"):
+        kept = dict(getattr(config, d))
+        monkeypatch.setattr(config, d, kept)
+        if hasattr(P, d):
+            monkeypatch.setattr(P, d, kept)
+    rng = np.random.default_rng(0)
+    n = 1900
+    walk = lambda sd=0.01: np.cumsum(rng.normal(0, sd, n))            # noqa: E731
+    gold, spx = walk(), walk()
+    df = pd.DataFrame({"DATE": pd.bdate_range("2019-01-01", periods=n), "Gold": np.exp(gold) * 100,
+                       "S&P 500": np.exp(spx) * 100, "US Energy Sector": np.exp(0.7 * spx + 0.7 * walk()) * 50,
+                       "Oil": np.exp(walk()) * 60})
+    noise = 0.001 * rng.normal(size=n)
+    df["GLD (t)"] = np.exp(gold + noise) * 10
+    df["VOO (t)"] = np.exp(spx + noise) * 10
+    df["XOM (t)"] = np.exp(0.7 * spx + 0.7 * walk()) * 10
+    for name, tk in (("GLD (t)", "GLD"), ("VOO (t)", "VOO"), ("XOM (t)", "XOM")):
+        config.register_stock_target(name, tk, "us")
+    gld, voo, xom = (P.prepare(df, k) for k in ("GLD (t)", "VOO (t)", "XOM (t)"))
+    assert "Gold" not in gld.features and "Oil" in gld.features
+    assert "US Energy Sector" in gld.features
+    assert "US Energy Sector" not in voo.features                      # a piece of what VOO is
+    assert xom.report["copies"] == [] and "US Energy Sector" in xom.features
+    assert P.prepare(df, "Gold").report["copies"] == []                # the catalogue is untouched
+    # Judged on its first rows: later sessions cannot change the answer.
+    assert P.prepare(df.iloc[:1700], "GLD (t)").report["copies"] == gld.report["copies"]

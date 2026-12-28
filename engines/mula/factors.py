@@ -206,6 +206,11 @@ class _CorrMemory:
         the three memories, the edge 4.04 / 2.94 / 2.27, and with this formula
         2.94 / 2.27 / 1.84 (audit, 28 Dec 2026). Real factors between the two
         were being discarded as noise.
+
+        W also falls when markets are shut, which this formula reads as a
+        shorter history. On the panel's real pattern of closures (95-96% open)
+        that puts T about 2% low and the edge under 1% high; simulated noise
+        sits nearer to this edge than to the exact one, so it stands.
         """
         cap = (1.0 + self.lam) / max(1.0 - self.lam, EPS)
         return float(min(max(cap * self.wbar / (2.0 - self.wbar), 1.0), cap))

@@ -12,7 +12,7 @@ asset class's default (`CLASS_CONFIG_DEFAULTS`) plus the few values in
 
 # Single source of truth for the app version — ui/theme.py imports these (do not
 # redefine elsewhere; past drift between config and theme is why this is centralized).
-VERSION = "3.21.0"
+VERSION = "3.21.1"
 #: The first version whose valuations equal today's. Raise it to VERSION with any
 #: change that moves a published valuation: a board never shows a change between
 #: two Reads valued differently (``pipeline.desk``).
@@ -628,7 +628,8 @@ def register_stock_target(display_name: str, ticker: str, market: str) -> None:
     # 131 of the panel's inputs are US funds anyone can type here (TLT, XLK).
     # Such a target must not be valued against its own column; and a US equity
     # fund is a basket like an index, rebuilt by its siblings, so it takes the
-    # index targets' exclusions too.
+    # index targets' exclusions too. Funds that are not inputs but track one
+    # (GLD, VOO) are found from their prices: pipeline.prep.find_copies.
     own = [n for n, t in {**GLOBAL_MACRO_MAP, **MACRO_SYMBOLS_YF}.items() if t.upper() == ticker.upper()]
     if any(n in _US_EQUITY_COMPLEX for n in own):
         excl += _US_EQUITY_COMPLEX

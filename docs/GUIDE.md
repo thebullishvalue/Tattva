@@ -33,6 +33,10 @@ leading gaps and joins the cross-section when its own print count allows. No
 predictor's listing date shortens the target's history, and a new predictor
 does not change any row before its first print.
 
+**A typed fund is not valued against what it tracks.** Type GLD and gold futures
+leave its panel; type VOO and the US equity funds do. A fund that tracks loosely
+can still be explained by its own underlying, and its gap is then tracking error.
+
 **The call is graded as it is issued.** A claim is a session where the gap is
 at least half its one-session spread. It is entered at the **next** close — the panel
 row for a date holds closes from markets that shut after the target did — and

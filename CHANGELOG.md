@@ -9,6 +9,12 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.21.1] — 2026-12-28
+### Fixed
+- **A typed fund is no longer valued against the thing it tracks.** 3.21.0 left out a fund's own column, but GLD was still valued against gold
+  futures, SLV against silver and VOO against the S&P 500's sectors. What a typed symbol copies is now found from its prices. No single stock
+  tested is affected, and nor is any of the 26 targets.
+
 ## [3.21.0] — 2026-12-28
 A third audit, of the mathematics: `docs/THIRD_AUDIT_2026_12.md`. **Published valuations change**: the word (cheap, fair, rich) differs
 on about 26% of past sessions. No side of any asset class is licensed, before or after.

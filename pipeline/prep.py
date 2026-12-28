@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from core.config import (ALL_TARGETS, EPOCH, MIN_DATA_POINTS, fetch_window, RAW_YIELD_PREDICTORS,
-                         STOCK_TARGET_MARKETS, InstrumentConfig, get_instrument_config)
+from core.config import (_US_EQUITY_COMPLEX, ALL_TARGETS, EPOCH, INDEX_TARGETS, MIN_DATA_POINTS, fetch_window,
+                         RAW_YIELD_PREDICTORS, STOCK_TARGET_MARKETS, InstrumentConfig, get_instrument_config)
 from core.logger_config import console
 from data.calendars import resolve_exchange, session_mask
 
@@ -31,6 +31,17 @@ LIVENESS_FLOOR = 0.50
 #: as stopped. Measured on the catalogue, Dec 2026: over the last 750 sessions
 #: no live target missed more than 2 in a row, and one dead feed had missed 96.
 FEED_STOPPED_AFTER = 10
+
+#: A typed symbol whose five-session moves rank-correlate at least this much
+#: with a panel series is that series in another wrapper (GLD and gold futures,
+#: VOO and the S&P 500). Measured 28 Dec 2026 on some 40 symbols: such funds
+#: read 0.95 and up, and no single stock passed 0.92 (Exxon and its sector).
+COPY_CORR = 0.95
+COPY_SPAN = 5
+#: Rows each pair is judged on, its first ones, so that the answer does not
+#: change as sessions are added; fewer than COPY_MIN_ROWS decide nothing.
+COPY_ROWS = 504
+COPY_MIN_ROWS = 126
 
 
 class PrepError(Exception):
@@ -91,6 +102,20 @@ def own_prints(df: pd.DataFrame, target: str) -> pd.Series | None:
     return mask[target]
 
 
+def find_copies(price: pd.Series, panel: pd.DataFrame) -> list[str]:
+    """Columns of ``panel`` that are ``price`` under another name (``COPY_CORR``)."""
+    s = np.log(price.where(price > 0)).diff(COPY_SPAN)
+    out = []
+    for c in panel.columns:
+        v = pd.to_numeric(panel[c], errors="coerce")
+        pair = pd.concat([s, np.log(v.where(v > 0)).diff(COPY_SPAN)], axis=1).dropna().head(COPY_ROWS)
+        if len(pair) >= COPY_MIN_ROWS:
+            r = pair.rank().corr().iloc[0, 1]
+            if np.isfinite(r) and abs(r) >= COPY_CORR:
+                out.append(c)
+    return out
+
+
 def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> PreparedPanel:
     """Build ``target``'s panel from the shared model matrix ``df``.
 
@@ -120,6 +145,7 @@ def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> Prepa
     report["feats_requested"] = len(features)
 
     data = df[[target] + features + [DATE_COL]].copy()
+    data["_row"] = df.index
     report["rows_initial"] = len(data)
     data[DATE_COL] = pd.to_datetime(data[DATE_COL], errors="coerce", dayfirst=True)
     data = data.dropna(subset=[DATE_COL]).sort_values(DATE_COL)
@@ -162,6 +188,18 @@ def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> Prepa
     # (the engine admits per instrument), so no predictor's listing date can
     # shorten the target's history. Only one that could never be admitted is
     # dropped here.
+    # A typed fund that tracks something in the panel must not be valued against
+    # it. If what it tracks is US equity as a basket, the other pieces of that
+    # basket rebuild it too, so it takes a US index's exclusions.
+    report["copies"] = []
+    if target in STOCK_TARGET_MARKETS:
+        others = [c for c in numeric if c != target and c not in STOCK_TARGET_MARKETS]
+        copies = find_copies(data[target], df.loc[data["_row"], others].ffill().reset_index(drop=True))
+        if set(copies) & {*_US_EQUITY_COMPLEX, *(n for n, m in INDEX_TARGETS.items() if m["kind"] == "us")}:
+            copies += [c for c in _US_EQUITY_COMPLEX if c not in copies]
+        report["copies"] = copies
+        features = [f for f in features if f not in copies]
+
     before = list(features)
     features = [f for f in features if int(data[f].notna().sum()) >= cfg.fvo_min_prints]
     report["feats_dropped"] = [f for f in before if f not in features]
@@ -253,6 +291,8 @@ def log_report(report: dict, stage: str = "complete") -> None:
     if dropped:
         console.item("Dropped · too few prints",
                      f"{len(dropped)} → {', '.join(dropped[:6])}{'…' if len(dropped) > 6 else ''}")
+    if report.get("copies"):
+        console.item("Left out · the target itself", f"{len(report['copies'])} series that track or rebuild it")
     if report.get("yield_cols_dropped"):
         console.item("Dropped · yields", f"{report['yield_cols_dropped']} raw yield levels")
     if report.get("print_mask"):

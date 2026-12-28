@@ -132,12 +132,12 @@ def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> Prepa
 
     if target not in df.columns:
         raise PrepError(
-            "Target column missing", f"'{target}' not in fetched dataset — its source fetch failed.",
-            f"'{target}' data is currently unavailable (its source fetch failed). "
-            f"Pick another target, or re-run once the source is back online.", report)
+            f"{target} has no prices", f"'{target}' not in fetched dataset — its source fetch failed.",
+            "Yahoo Finance returned none this time, so it was not analysed. Pick another target, or "
+            "use Refresh data in the rail in a few minutes.", report)
     if DATE_COL not in df.columns:
-        raise PrepError("No date column", "the dataset has no DATE column.",
-                        "The dataset has no DATE column.", report)
+        raise PrepError("The market data has no dates", "the dataset has no DATE column.",
+                        "Nothing could be analysed. Use Refresh data in the rail to fetch it again.", report)
 
     numeric = df.select_dtypes(include=[np.number]).columns.tolist()
     excluded = {target, *cfg.excluded_predictors}
@@ -213,28 +213,29 @@ def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> Prepa
     report["live_share"] = live
     if live < LIVENESS_FLOOR:
         raise PrepError(
-            "Target feed not live",
+            f"{target} has stopped updating",
             f"{target}: {tail.nunique()} distinct prices in the last {len(tail)} sessions "
             f"({live:.0%} of sessions changed).",
-            f"'{target}' price feed is not live: {tail.nunique()} distinct prices in the last "
-            f"{len(tail)} sessions. It cannot be valued.", report)
+            f"Its price changed on only {live:.0%} of the last {len(tail)} sessions, so it cannot be valued. "
+            f"Pick another target from the rail.", report)
 
     if len(data) < MIN_DATA_POINTS:
         raise PrepError(
-            "Insufficient data spine",
+            f"{target} has too little history",
             f"{target}: {len(data)} usable {exch} sessions after cleaning, need ≥{MIN_DATA_POINTS}. "
             f"Fetched {report['rows_initial']} rows → {report['rows_session']} after session spine → "
             f"{len(data)} with a target price.",
-            f"Need {MIN_DATA_POINTS}+ data points — '{target}' yielded only {len(data)} usable "
-            f"{exch} trading sessions after cleaning. Try a target with more history.", report)
+            f"It has prices for {len(data):,} sessions and the valuation needs {MIN_DATA_POINTS:,}. Pick a "
+            f"target with more history.", report)
     if not features:
-        raise PrepError("No valid features", f"{target}: every predictor was dropped for short history.",
-                        "No valid features found after data cleaning.", report)
+        raise PrepError(f"Nothing to value {target} against", f"{target}: every predictor was dropped for short history.",
+                        "No other market has enough history beside it. Use Refresh data in the rail, or pick another "
+                        "target.", report)
     if (data[target] <= 0).any():
         raise PrepError(
-            "Non-positive target", f"{target}: contains values ≤ 0; the engine models log price.",
-            f"'{target}' has non-positive values — the valuation engine models log price and "
-            f"needs a strictly positive series.", report)
+            f"{target} has prices at or below zero", f"{target}: contains values ≤ 0; the engine models log price.",
+            "The valuation works on percentage moves and needs every price above zero, so it cannot "
+            "be valued. Pick another target from the rail.", report)
 
     # Raw yield LEVELS are rate series, not prices: they print at or below zero
     # and are not instruments the target can be valued against. The Treasury
@@ -245,9 +246,9 @@ def prepare(df: pd.DataFrame, target: str, *, stopped_ok: bool = False) -> Prepa
         report["yield_cols_dropped"] = len(yields)
         report["feats_kept"] = len(features)
     if not features:
-        raise PrepError("Empty valuation panel", f"{target}: no price-level predictors survived.",
-                        "No price-level predictors remain — the valuation engine needs a "
-                        "cross-section of prices.", report)
+        raise PrepError(f"Nothing to value {target} against", f"{target}: no price-level predictors survived.",
+                        "Only interest rates were left to compare it with, and the valuation needs prices. Use "
+                        "Refresh data in the rail, or pick another target.", report)
 
     cal = pd.DatetimeIndex(pd.to_datetime(data[DATE_COL].values))
     price = pd.Series(data[target].to_numpy(dtype=np.float64), index=cal, name=target)

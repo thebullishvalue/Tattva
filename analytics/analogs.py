@@ -620,10 +620,9 @@ def summarize_forward(periods: list[dict], hold_horizons: tuple[int, ...]) -> di
         usable = (n_eff >= MIN_EFFECTIVE_N) and not unprecedented
         note = ""
         if unprecedented:
-            note = "No close precedent — the current state is unlike anything in the record."
+            note = "No past session is close enough to the latest one to count as a precedent."
         elif n_eff < MIN_EFFECTIVE_N:
-            note = (f"Effective sample {n_eff:.1f} (of {len(vals)} analogs) — "
-                    "too concentrated on one episode to read as a base rate.")
+            note = (f"The {len(vals)} matches are worth {n_eff:.1f} equally close ones, too few to read as a base rate.")
 
         b = base_all.get(h) or {}
         b_pos, b_med = b.get("positive_pct", float("nan")), b.get("median", float("nan"))

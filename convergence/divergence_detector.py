@@ -195,7 +195,7 @@ class CrossSystemDivergenceDetector:
             description = (
                 f"Mūla reads the target {m_word} ({fv:+.2f}σ) while Swayam's views "
                 f"read it {s_word} ({os_:.0f}% oversold vs {ob_:.0f}% overbought, "
-                f"average {osc:+.1f}). The two calls point opposite ways."
+                f"average {osc:+.1f}). The two point opposite ways."
             )
         elif "EXTREME" in ms:
             div_type = "MULA_LEADS"
@@ -203,7 +203,7 @@ class CrossSystemDivergenceDetector:
             description = (
                 f"Mūla reads a deep mispricing ({fv:+.2f}σ, {m_word}) that the "
                 f"target's own views have not confirmed ({os_:.0f}% oversold vs "
-                f"{ob_:.0f}% overbought). The valuation is ahead of the tape."
+                f"{ob_:.0f}% overbought)."
             )
         elif s_side != 0 and m_side == 0:
             div_type = "SWAYAM_LEADS"

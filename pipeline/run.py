@@ -114,7 +114,7 @@ def run_mula(prep: PreparedPanel, progress: Progress | None = None,
     engine = MulaEngine()
     cb = None
     if progress is not None:
-        cb = lambda pct, msg: progress(int(20 + pct * 20), "Running Mūla Engine", msg)  # noqa: E731
+        cb = lambda pct, msg: progress(int(20 + pct * 20), "Running Mūla", msg)  # noqa: E731
     engine.fit(prep.price, prep.panel, printed=prep.printed, feature_names=prep.features,
                config=cfg, progress_callback=cb, today=today)
     # The analog matcher and the graders key off a column named "Price".
@@ -180,7 +180,7 @@ def run_swayam(prep: PreparedPanel, ohlcv: pd.DataFrame | None, drivers: pd.Data
 
     def _cb(done, total, name):
         if progress is not None:
-            progress(int(45 + done / max(total, 1) * 30), f"View {name}", f"{done}/{total} views")
+            progress(int(45 + done / max(total, 1) * 30), "Running Swayam", f"{done} of {total} views")
 
     views = build_swayam_frames(
         ohlcv, drivers, cols, members=members,
@@ -415,11 +415,11 @@ def run_prepared(prep: PreparedPanel, df: pd.DataFrame | None = None, *,
             progress(int(pct), title, detail)
 
     console.start_phase("MŪLA ENGINE", 2, 5)
-    _p(20, "Running Mūla Engine", f"Valuation · {len(prep.features)} instruments · {len(prep.price)} rows")
+    _p(20, "Running Mūla", f"Against {len(prep.features)} instruments, {len(prep.price):,} sessions")
     engine = run_mula(prep, progress, today)
     sig = _log_mula(engine, prep)
     console.end_phase("MŪLA ENGINE")
-    _p(40, "Mūla Engine Complete", f"{sig.get('valuation_state', '')} · {_fmt(sig.get('fvo'), '+.2f')}σ")
+    _p(40, "Mūla Finished", f"{sig.get('valuation_state', '')} · {_fmt(sig.get('fvo'), '+.2f')}σ")
 
     # A target that trades seven days a week is read on the model calendar by
     # both engines, so "ten sessions" is the same ten for each.
@@ -429,15 +429,15 @@ def run_prepared(prep: PreparedPanel, df: pd.DataFrame | None = None, *,
         ohlcv = ohlcv[_ix.isin(prep.calendar)]
 
     console.start_phase("SWAYAM ENGINE", 3, 5)
-    _p(42, "Running Swayam Engine", "self-referential view bank")
+    _p(42, "Running Swayam", "The target's own price, view by view")
     drivers = swayam_driver_frame(df, prep.target) if df is not None else pd.DataFrame()
     sw = run_swayam(prep, ohlcv, drivers, progress)
     swayam_daily, native_last = _onto_calendar(sw["daily"], prep.calendar)
     console.end_phase("SWAYAM ENGINE")
-    _p(75, "Swayam Engine Complete", f"{len(sw['view_dfs'])} views · {len(swayam_daily)} trading days")
+    _p(75, "Swayam Finished", f"{len(sw['view_dfs'])} views · {len(swayam_daily)} sessions")
 
     console.start_phase("CONVERGENCE", 4, 5)
-    _p(76, "Computing Convergence", "per session")
+    _p(76, "Setting The Engines Side By Side", "Session by session")
     fvo_ts = engine.ts_data.copy()
     fvo_ts["Date"] = prep.calendar
     fvo_ts = fvo_ts.set_index("Date")
@@ -451,15 +451,15 @@ def run_prepared(prep: PreparedPanel, df: pd.DataFrame | None = None, *,
             fvo_ts["GradePrice"] = tr
             console.item("Grading price", "total return (traded close + dividends, built forward)")
     conv = run_convergence(prep, fvo_ts, swayam_daily)
-    _p(93, "Grading Every Engine", f"Non-overlapping {prep.config.forecast_horizon}d")
+    _p(93, "Grading Past Readings", f"What price did over the next {prep.config.forecast_horizon} sessions")
     edges = grade(prep, fvo_ts, swayam_daily)
     console.end_phase("CONVERGENCE")
 
     console.start_phase("PRECEDENT", 5, 5)
-    _p(96, "Reading Precedent", "analog base rate")
+    _p(96, "Looking For Precedents", "Past sessions like the latest")
     summary, analogs, skill = precedent(prep, engine)
     console.end_phase("PRECEDENT")
-    _p(100, "Analysis Complete", prep.target)
+    _p(100, "Analysis Finished", prep.target)
 
     return RunResult(
         prepared=prep, engine=engine, signal=engine.get_current_signal(),

@@ -22,7 +22,7 @@ import streamlit as st
 
 from ui import usage
 from ui.components import (render_section_header, render_table_panel,
-                           render_note, provisional_note)
+                           render_empty_state, provisional_note)
 
 
 def _by_date(frame: pd.DataFrame | None) -> pd.DataFrame:
@@ -42,11 +42,11 @@ def build_record(ts: pd.DataFrame) -> pd.DataFrame:
     if "Date" in m.columns:
         m.index = pd.to_datetime(m["Date"], errors="coerce").dt.normalize()
     cols = {
-        "Price": "Price", "FairValue": "Fair value", "FairValueLo": "Fair value lo (95%)",
-        "FairValueHi": "Fair value hi (95%)", "PctMispricing": "Gap %", "FVO": "Oscillator σ",
-        "Regime": "Valuation", "ModelSpread": "Model spread bps", "XSConsistency": "Cross-section",
+        "Price": "Price", "FairValue": "Fair value", "FairValueLo": "Fair value, low (95%)",
+        "FairValueHi": "Fair value, high (95%)", "PctMispricing": "Gap %", "FVO": "Oscillator σ",
+        "Regime": "Valuation", "ModelSpread": "Model spread bps", "XSConsistency": "Cross-section agreement",
         "MRProb": "P(price-side reversion)", "MulaKappa": "κ (price-side)",
-        "MulaDriftPct": "ECM drift %", "MulaSdPct": "ECM drift SD %",
+        "MulaDriftPct": "Modelled move %", "MulaSdPct": "Modelled move, one SD %",
         "OversoldBreadth": "Windows cheap %", "OverboughtBreadth": "Windows rich %",
         "ConvictionBounded": "Window agreement", "Provisional": "Provisional", "Valid": "Valued",
     }
@@ -66,7 +66,7 @@ def build_record(ts: pd.DataFrame) -> pd.DataFrame:
             out["Swayam oversold %"] = sw["Oversold_Pct"].reindex(out.index)
             out["Swayam overbought %"] = sw["Overbought_Pct"].reindex(out.index)
         if "Avg_Signal" in sw.columns:
-            out["Swayam avg signal"] = sw["Avg_Signal"].reindex(out.index)
+            out["Swayam average signal"] = sw["Avg_Signal"].reindex(out.index)
 
     cv = _by_date(st.session_state.get("convergence_df"))
     if not cv.empty:
@@ -86,7 +86,8 @@ def render_data_tab(ts_filtered, ts, active_target):
     """The record: windowed on screen, full in the export."""
     record = build_record(ts)
     if record.empty:
-        render_note("No published record for this run.")
+        render_empty_state("No record yet", "This run published no sessions, so there is nothing to list or download.",
+                           eyebrow="Data")
         return
     shown = record
     if ts_filtered is not None and not ts_filtered.empty and "Date" in ts_filtered.columns:
@@ -97,18 +98,17 @@ def render_data_tab(ts_filtered, ts, active_target):
     render_section_header(
         "The Record",
         f"Every published series for {active_target}, one row per session, in the units the "
-        f"pages show them in. Readings keep their native sign — positive = stretched up (gap, "
-        f"oscillator, window agreement, Swayam signal, consensus) — except Swayam net breadth and "
-        f"the two leans, which read positive when the engine leans bullish (stretched down).",
+        f"pages show them in. A positive gap, oscillator, window agreement, Swayam signal or "
+        f"consensus means stretched up. Swayam net breadth and the two leans run the other way: "
+        f"positive means stretched down, which the engines read as bullish.",
         icon="database", accent="cyan",
     )
-    _pn = provisional_note(st.session_state.get("fvo_ts"))
-    if _pn:
-        render_note(_pn)
-
     with st.container(key="filterbar"):
         search_term = st.text_input("Search", placeholder="Filter by valuation word or value…",
-                                    key="data_search")
+                                    key="data_search",
+                                    help="Keeps the sessions where any column holds what you type: \u201cvery cheap\u201d, "
+                                         "\u201c2026-03\u201d. It looks at the figures as the table rounds them, and the "
+                                         "download is not filtered.")
     view = shown.iloc[::-1].copy()                 # newest first
     for col in view.columns:
         if pd.api.types.is_float_dtype(view[col]):
@@ -132,11 +132,10 @@ def render_data_tab(ts_filtered, ts, active_target):
 
     render_table_panel(
         view, "data-record", index_label="Date",
-        units=f"{len(view):,} sessions × {len(view.columns)} series",
+        units=f"{len(view):,} session{'s' if len(view) != 1 else ''} · {len(view.columns)} series",
         max_rows=_CAP, max_height=560, window=True,
         footer=((f"Showing the newest {_CAP:,} of {len(view):,}. " if len(view) > _CAP else "")
-                + f"The download is the full history: {len(record):,} sessions, Mūla, Swayam and Convergence "
-                  "joined on date at full precision."),
+                + f"The download is the full history, unrounded: {len(record):,} sessions. "
+                + provisional_note(st.session_state.get("fvo_ts"))),
         actions=_download,
-        sign_color_cols={"Gap %", "Oscillator σ"},
     )

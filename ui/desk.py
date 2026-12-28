@@ -21,11 +21,14 @@ import streamlit as st
 from data import store as data_store
 from pipeline import desk, ledger
 from ui import usage
-from ui.components import (panel, render_kpi_strip, render_note, render_section_header,
+from ui.components import (_own_case, panel, render_kpi_strip, render_section_header,
                            render_table_panel)
 
-CLASS_NAMES = {"commodity": "Commodity", "fx": "FX", "crypto": "Crypto",
+CLASS_NAMES = {"commodity": "Commodity", "fx": "Currency", "crypto": "Crypto",
                "india_index": "India", "us_index": "US"}
+
+#: σ in a heading set in capitals, kept from turning into Σ.
+_S = _own_case("σ")
 
 #: The gap at which the board's bar is full: beyond about one day in fifty.
 BAR_FULL = 3.0
@@ -88,8 +91,8 @@ def _bar(fvo) -> str:
 def board_html(b: pd.DataFrame, theme: str = "Paper") -> str:
     """The board as one table of links. Pure."""
     head = ("<tr><th>Target</th><th class='opt'>Class</th><th>Read</th><th>Since prior</th>"
-            "<th class='opt'>Cheap · rich</th><th class='num'>Gap</th><th class='num opt'>Gap chg</th>"
-            "<th class='num'>Gap %</th><th class='num opt'>Price</th><th class='num opt'>Price chg %</th></tr>")
+            f"<th class='opt'>Cheap · rich</th><th class='num'>Gap {_S}</th><th class='num opt'>Change {_S}</th>"
+            "<th class='num'>Gap %</th><th class='num opt'>Price</th><th class='num opt'>Price change %</th></tr>")
     rows = []
     day = desk.summary(b).get("date")
     for _, r in b.iterrows():
@@ -135,25 +138,24 @@ def render_desk(theme: str = "Paper", key: str = "desk") -> bool:
     render_kpi_strip([
         {"label": "Cheap", "value": str(s["cheap"]), "subtext": counted, "color_class": "neutral"},
         {"label": "Rich", "value": str(s["rich"]), "subtext": counted, "color_class": "neutral"},
-        {"label": "Changed Word", "value": str(s["changed"]) if s["compared"] else "—",
+        {"label": "Word Changed", "value": str(s["changed"]) if s["compared"] else "—",
          "subtext": (_names(moved) if moved else f"none since {prev}" if s["compared"]
                      else "engine updated since the prior close"), "color_class": "accent"},
         {"label": "Calls Issued", "value": str(s["calls"]),
          "subtext": "no side's record supports one" if not s["calls"] else "where the record supports one",
          "color_class": "neutral"},
     ], max_cols=4, key=f"{key}-kpis")
-    with panel(f"{key}-board", "", context=f"{s['n']} targets"
-               + (f" · changes since {prev}" if prev else "")):
-        st.markdown(board_html(b, theme), unsafe_allow_html=True)
-    note = ("Gap is the distance from fair value in units of its one-session spread; negative is cheap. "
-            "Cheap and rich are states, not calls.")
+    note = ("Gap % is price against fair value; Gap σ is the same gap in units of how far price typically lands "
+            "from fair value in one session. Negative is cheap. Cheap and rich are states, not calls.")
     if s["priced"] < s["n"]:
         note += (" No new price: the source had not posted that session when the Read was made, so it "
                  "repeats the price before.")
     if s["outdated"]:
         note += (f" These Reads were issued by version {', '.join(s['versions'])}, before the valuation was "
                  "last corrected: opening a target can show a different word.")
-    render_note(note)
+    with panel(f"{key}-board", "", context=f"{s['n']} targets"
+               + (f" · changes since {prev}" if prev else ""), footer=html.escape(note)):
+        st.markdown(board_html(b, theme), unsafe_allow_html=True)
     return True
 
 
@@ -180,24 +182,25 @@ def render_as_issued(target: str, signal: dict, rows_shown: int = 10) -> None:
         rows.append({"Session": pd.Timestamp(r["date"]).strftime("%Y-%m-%d"),
                      "Read": str(r.get("state") or "—").capitalize() + (" (prior price)" if carried.at[i] else ""),
                      "Call": str(r.get("signal")).title() if bool(r.get("licensed")) else "none",
-                     "Gap": r.get("fvo"), "Price": px, "Final price": fin, "Since %": since,
+                     "Gap σ": r.get("fvo"), "Price": px, "Final price": fin, "Since %": since,
                      after: r.get("after_pct"),
                      "Right": "—" if hit is None else ("yes" if hit else "no"),
                      "By": "closing run" if r.get("issued_by") == "close" else "app",
                      "Version": r.get("version") or "—", "Issued": f"{issued:%d %b %H:%M} IST"})
     render_section_header(
         "As Issued",
-        f"What Tattva said about {target} at each close, kept on the day and never rewritten, "
-        "beside what the price did next.",
+        f"What Tattva said about {target} at each close, beside what the price did "
+        "next. The Read of the nightly closing run is never rewritten.",
         icon="layers", accent="accent")
+    notes = []
+    if carried.any():
+        notes.append("Prior price: the source had not posted that session's price when the Read was made, so it "
+                     "was made on the price of the session before. It is kept as issued and not graded.")
+    if kept["version"].nunique() > 1:
+        notes.append("A Read can also change because the engine did: compare the versions before reading a "
+                     "change as the market's.")
     render_table_panel(pd.DataFrame(rows), "as-issued", context=f"{len(shown)} of {len(kept)} kept Reads · newest first",
                        label_col="Session", max_height=360,
-                       col_precision={"Gap": 2, "Price": 2, "Final price": 2, "Since %": 1,
+                       col_precision={"Gap σ": 2, "Price": 2, "Final price": 2, "Since %": 1,
                                       after: 1},
-                       sign_color_cols={"Since %", after})
-    if carried.any():
-        render_note("Prior price: the source had not posted that session's price when the Read was made, so it "
-                    "was made on the session before's. It is kept as issued and not graded.")
-    if kept["version"].nunique() > 1:
-        render_note("A Read can also change because the engine did: compare its version before reading a "
-                    "change as the market's.")
+                       sign_color_cols={"Since %", after}, footer=html.escape(" ".join(notes)))

@@ -33,7 +33,7 @@ from analytics.adaptive import tier_now
 from core.semantics import CLAIM_SIGMA, DEEP_SIGMA, valuation_state
 from ui.theme import (chart_layout, style_axes,
                       chart_color, chart_rgba, grid_rgba)
-from ui.components import (EDGE_TONE, edge_tier, 
+from ui.components import (EDGE_TONE, IC_HELP, edge_tier, panel_context as _here,
     render_kpi_strip,
     ordinal_percentile,
     render_metric_card,
@@ -44,7 +44,6 @@ from ui.components import (EDGE_TONE, edge_tier,
     render_table_panel,
     render_empty_state,
     render_edge_panel,
-    render_note,
     provisional_note,
 )
 from core.config import (
@@ -56,16 +55,15 @@ from core.config import (
 # ── Tooltip definitions ────────────────────────────────────────────────────
 TOOLTIPS = {
     "valuation": (
-        "The Mūla oscillator: how far price sits from the fair-value level the macro "
-        "cross-section implies, in units of its one-step predictive spread (GapScale — how far "
-        "price typically lands from fair value on a single session). Within ±0.5 no claim is "
+        "The Mūla oscillator: how far price sits from the fair value the cross-section implies, "
+        "in units of how far price typically lands from fair value on a single session. Within ±0.5 no claim is "
         "made (about a third of sessions); ±2 is a deep gap (about one session in ten). It is a "
         "reading of where price sits, not a forecast: what followed the same reading before "
         "on this target is shown in the Read on Overview."
     ),
     "fair_value": (
-        "The price level the whole traded cross-section implies today, from a recursive "
-        "cointegrating regression of log price on the integrated factors of ~200 instruments. "
+        "The price level that the other markets imply today, from a regression of this price on "
+        "their common factors that is updated every session. "
         "The band is where price itself would be expected 95% of the time if it traded at "
         "fair value plus normal noise."
     ),
@@ -75,26 +73,25 @@ TOOLTIPS = {
         "called, two sessions before. κ > 0 means price moves toward fair value; this is "
         "the probability that it does, from the coefficient's own uncertainty. It matters "
         "because a gap can also close by fair value moving to price, which is not a trade. "
-        "The subtext shows how past gaps on this target actually closed: the share of the "
+        "The line under it shows how past gaps on this target actually closed: the share of the "
         "closing that price did."
     ),
     "drift": (
         "The price move the error-correction regression expects over the horizon, given "
-        "today's gap and how persistent gaps are, with its one-SD range. It is a model output, "
-        "not a forecast Tattva stands behind: the subtext is its own walk-forward rank IC "
-        "against the realised move, and it is not coloured by sign."
+        "today's gap and how persistent gaps are, give or take one standard deviation. It is a "
+        "model output, not a forecast Tattva stands behind: the IC under it says how well past "
+        "values of it ranked the moves that followed (0 = not at all)."
     ),
     "xs_consistency": (
-        "Leave-one-block-out agreement: the valuation is refitted with each asset-class block "
-        "(rates, credit, energy, …) removed in turn, and this is how far those independent "
-        "slices of the world agree on the SIGN of today's mispricing. Low = the call depends "
-        "on which part of the world you ask."
+        "The valuation is refitted with each asset-class block (rates, credit, energy, …) left "
+        "out in turn. This is how far the refits agree on the sign of the gap, averaged over "
+        "recent sessions: 1 = all of them, 0 = evenly split. Low = the reading depends on which "
+        "markets are asked."
     ),
     "stationarity": (
-        "Online AR(1) half-life of the gap: sessions for a gap to halve. It measures "
-        "persistence however the gap closes — on most instruments mostly by fair value "
-        "moving — not how fast price converges. The gap is stationary by construction (fair "
-        "value is a forecast that tracks price), so a unit-root test is not shown."
+        "Sessions for a gap to halve, estimated with more weight on recent sessions. It counts "
+        "the closing whichever side does it — on most instruments mostly fair value — so it is "
+        "not how fast price converges."
     ),
     "price_share": (
         "After every past claim on this target, the change in the gap over the horizon split "
@@ -103,17 +100,9 @@ TOOLTIPS = {
         "negative = price moved further away while fair value closed the gap."
     ),
     "model_spread": (
-        "How precisely the engine locates the fair-value LEVEL today: the standard deviation "
-        "of the fair value itself (coefficient and view uncertainty), in basis points — not "
-        "the price noise around it. Wide = the cross-section does not pin the level, so treat "
-        "the mispricing with caution."
-    ),
-    "window_agreement": (
-        "The gap measured against its own trailing distribution over three windows (~1 "
-        "month, ~1 quarter, ~1 year): how many of them read today's gap as unusually cheap "
-        "versus unusually rich, combined and smoothed through a drift-diffusion filter. It "
-        "says how persistent and broad the mispricing is, not which way to trade — that is "
-        "the oscillator's job."
+        "How precisely the engine places fair value today: the standard deviation of the level "
+        "itself, in basis points (hundredths of a percent), not the noise of price around it. "
+        "Wide = the cross-section does not pin the level, so read the gap with caution."
     ),
 }
 
@@ -181,10 +170,11 @@ def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int
     _side = "long" if (fvo or 0.0) < 0 else "short"
     _clo = ((rd.get("closure") or {}).get(_side if state not in ("FAIR", "NO VALUATION") else "all") or {})
     _ps = _num(_clo, "price_share")
+    _claims = "" if state in ("FAIR", "NO VALUATION") else "cheap " if _side == "long" else "rich "
     _dic = _num(rd.get("drift") or {}, "ic")
 
     _pctile = ordinal_percentile(_num(signal, "gap_percentile"))
-    _pctile = f" · {_pctile} of its own history" if _pctile else ""
+    _pctile = f" · {_pctile} of its past gaps" if _pctile else ""
     render_kpi_strip([
         {"label": "Valuation", "value": state if fvo is not None else "—",
          "subtext": (f"{fvo:+.2f} on the gap's scale{_pctile} · {abs(pct):.1f}% "
@@ -193,21 +183,22 @@ def _render_read(signal: dict, ts: pd.DataFrame, edge: dict | None, horizon: int
          # A state, not a call — coloured only where the record licenses one (Overview).
          "color_class": "neutral", "tooltip": TOOLTIPS["valuation"]},
         {"label": "Fair Value", "value": f"{fv:,.2f}" if fv is not None else "—",
-         "subtext": (f"95% band {lo:,.2f} – {hi:,.2f}" if lo is not None else "level the world implies"),
+         "subtext": (f"95% band {lo:,.2f} – {hi:,.2f}" if lo is not None else "the level other markets imply"),
          "color_class": "violet", "tooltip": TOOLTIPS["fair_value"]},
         {"label": "P(Price-Side Reversion)", "value": f"{rev:.0%}" if rev is not None else "—",
-         "subtext": (f"past gaps here: price did {_ps:.0f}% of the closing" if _ps is not None
-                     else f"price-side half-life {hl:.0f}d" if hl is not None and hl < 2000
-                     else "ECM coefficient, not measured closing"),
+         "subtext": (f"past {_claims}claims here: price did {_ps:.0f}% of the closing" if _ps is not None
+                     else f"price alone would halve the gap in {hl:.0f} sessions" if hl is not None and hl < 2000
+                     else "from the regression, not from past closings"),
          "color_class": "neutral", "tooltip": TOOLTIPS["reversion"]},
-        {"label": f"ECM {horizon}D Drift", "value": f"{drift:+.2f}%" if drift is not None else "—",
+        {"label": f"Modelled {horizon}-Session Move", "value": f"{drift:+.2f}%" if drift is not None else "—",
          "subtext": ((f"± {dsd:.2f}% · " if dsd is not None else "")
-                     + (f"measured IC {_dic:+.3f}" if _dic is not None else "not yet graded")),
+                     + (f"its past IC {_dic:+.3f}" if _dic is not None else "not yet graded")),
          "color_class": "neutral", "tooltip": TOOLTIPS["drift"]},
         {"label": "Walk-Forward IC", "value": f"{ic:+.3f}" if ic is not None else "—",
-         "subtext": (f"Mūla's lean, non-overlapping {horizon}d · {edge_tier(ic, (edge or {}).get('se'))[1].lower()}"
+         "subtext": (f"Mūla's lean over {horizon} sessions · {edge_tier(ic, (edge or {}).get('se'))[1].lower()}"
                      if ic is not None else "not yet graded"),
-         "color_class": EDGE_TONE.get(edge_tier(ic, (edge or {}).get("se"))[0], "neutral")},
+         "color_class": EDGE_TONE.get(edge_tier(ic, (edge or {}).get("se"))[0], "neutral"),
+         "tooltip": IC_HELP},
     ], max_cols=5, key="mula-read")
 
 
@@ -242,10 +233,6 @@ def _render_fair_value_chart(ts_filtered, x_axis, active_target):
             fill="tonexty", fillcolor=chart_rgba("violet", 0.10), name="95% band",
             hoverinfo="skip",
         ), row=1, col=1)
-
-    _pn = provisional_note(st.session_state.get("fvo_ts"))
-    if _pn:
-        render_note(_pn)
 
     fig.add_trace(go.Scatter(
         x=x_axis, y=ts_filtered["FairValue"], mode="lines", name="Fair value",
@@ -289,7 +276,8 @@ def _render_fair_value_chart(ts_filtered, x_axis, active_target):
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_XLARGE))
     style_axes(fig, y_title=f"{active_target}", row=1, col=1)
     style_axes(fig, y_title="Oscillator (σ)", row=2, col=1)
-    render_chart_panel(fig, "fvo_fairvalue", units="price · oscillator σ", window=True)
+    render_chart_panel(fig, "fvo_fairvalue", units="price · oscillator σ", window=True,
+                       footer=provisional_note(st.session_state.get("fvo_ts")))
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -302,17 +290,18 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon, read: dict | 
     The valuation regression says where fair value is; it cannot say whether
     price goes there. That is what the error-correction layer measures, on
     differenced data where fast memories are legitimate: the response of each
-    day's price change to yesterday's gap (κ), and a pooled contest between
-    a valuation-led, a momentum-led and a full forecast of the price change,
+    day's price change to the gap two sessions before (κ: when a position
+    covering that day would have been called), and a pooled contest between a
+    valuation-only, a momentum-only and a joint forecast of the price change,
     weighted by their own discounted predictive likelihood.
     """
     need = {"WValuation", "WMomentum", "WFull"}
     if not need <= set(ts_filtered.columns) or ts_filtered[list(need)].dropna().empty:
         render_empty_state(
             "No error-correction read yet",
-            "The error-correction layer publishes once it has learned from enough sessions "
-            "after the valuation's own burn-in.",
-            eyebrow="Mūla · ECM",
+            "It needs about half a year of published valuations to learn from, after the year the "
+            "valuation itself needs.",
+            eyebrow="Mūla",
         )
         return
 
@@ -321,32 +310,32 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon, read: dict | 
     c1, c2, c3 = st.columns(3, gap="small")
     with c1:
         render_metric_card(
-            "Price-Side κ", f"{kappa:+.4f}/d" if kappa is not None else "—",
-            "Response of each day's price change to yesterday's gap. Positive = price "
-            "moves toward fair value.",
+            "Price-Side κ", f"{kappa:+.4f}" if kappa is not None else "—",
+            "The part of a gap that price closes per session, once a call could have been "
+            "entered. Positive = price moves toward fair value.",
             # A fitted coefficient, not an outcome: the measured closing is beside it.
             "neutral", tooltip=TOOLTIPS["reversion"])
     with c2:
         render_metric_card(
             "Valuation-Led Weight", f"{w_led:.0%}",
-            "Predictive weight on the forecasts that let the gap move price, against a "
-            "momentum-only forecast. Below ~40%: momentum has been the better forecaster.",
+            "Weight earned by the two forecasts that let the gap move price (violet and cyan below). "
+            "The rest is the forecast from momentum only: under 50%, that one holds more than both.",
             "neutral")
     with c3:
         clo = ((read or {}).get("closure") or {}).get("all") or {}
         ps, nar = _num(clo, "price_share"), _num(clo, "narrowed_pct")
         render_metric_card(
             "Price's Share of Closing", f"{ps:.0f}%" if ps is not None else "—",
-            (f"Measured: of the gap that closed after past claims here, the part price did; the "
-             f"rest was fair value moving. Narrowed on {nar:.0f}% of {int(clo.get('n', 0)):,} claims."
+            (f"Of the closing after all past claims here, cheap and rich, the part price did; the rest was fair value "
+             f"moving. The gap narrowed after {nar:.0f}% of {int(clo.get('n', 0)):,} claims."
              if ps is not None and nar is not None else "No completed claims to measure yet."),
             "neutral", tooltip=TOOLTIPS["price_share"])
 
     fig = make_subplots(rows=2, cols=1, row_heights=[0.55, 0.45], shared_xaxes=True,
                         vertical_spacing=0.08)
-    for col, name, colour in (("WValuation", "Valuation-led", "violet"),
-                              ("WFull", "Full (valuation + momentum)", "cyan"),
-                              ("WMomentum", "Momentum-led", "slate")):
+    for col, name, colour in (("WValuation", "Valuation only", "violet"),
+                              ("WFull", "Valuation and momentum", "cyan"),
+                              ("WMomentum", "Momentum only", "slate")):
         fig.add_trace(go.Scatter(
             x=x_axis, y=ts_filtered[col], mode="lines", stackgroup="pool", name=name,
             line=dict(width=0.5, color=chart_color(colour)),
@@ -363,15 +352,15 @@ def _render_error_correction(ts_filtered, x_axis, signal, horizon, read: dict | 
                                  fill="tonexty", fillcolor=chart_rgba("slate", 0.10),
                                  showlegend=False, hoverinfo="skip"), row=2, col=1)
         fig.add_trace(go.Scatter(
-            x=x_axis, y=d, mode="lines", name=f"ECM {horizon}d drift (model, not a forecast)",
+            x=x_axis, y=d, mode="lines", name=f"Modelled {horizon}-session move",
             line=dict(color=chart_color("accent"), width=1.4),
-            hovertemplate="%{y:+.2f}%<extra>ECM drift</extra>",
+            hovertemplate="%{y:+.2f}%<extra>Modelled move</extra>",
         ), row=2, col=1)
         fig.add_hline(y=0, line_color=grid_rgba(0.10), line_width=0.6, row=2, col=1)
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM + 80))
-    style_axes(fig, y_title="Pool weight", y_range=[0, 1], row=1, col=1)
-    style_axes(fig, y_title=f"{horizon}d move %", row=2, col=1)
-    render_chart_panel(fig, "mula_ecm", units="pool weight · ECM drift")
+    style_axes(fig, y_title="Weight", y_range=[0, 1], row=1, col=1)
+    style_axes(fig, y_title="Move %", row=2, col=1)
+    render_chart_panel(fig, "mula_ecm", units=f"weight of each forecast · modelled {horizon}-session move, ± one standard deviation")
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -402,8 +391,8 @@ def _render_model_quality_cards(model_stats, signal, read: dict | None = None):
         _td = _num(_xc, "t_diff")
         render_metric_card(
             "Cross-Section", f"{xs:.2f}" if xs is not None else "—",
-            "How far independent asset-class slices agree on the sign of today's gap"
-            + (f" — claims with high vs low agreement differed by t {_td:+.2f} here." if _td is not None
+            "How far refits without each asset-class block agree on the gap's sign (1 = all)"
+            + (f"; past claims here with and without agreement differed by t {_td:+.2f}." if _td is not None
                else "."),
             "neutral", tooltip=TOOLTIPS["xs_consistency"],
         )
@@ -412,9 +401,9 @@ def _render_model_quality_cards(model_stats, signal, read: dict | None = None):
         hist = rd.get("history") or {}
         typ = _num(hist, "typical")
         render_metric_card(
-            "Gap Half-Life", f"{hl:.0f}d" if hl is not None and hl < 2000 else "—",
-            "How long a gap persists, however it closes"
-            + (f"; a run of one valuation word typically lasts {typ:.0f} sessions." if typ is not None
+            "Gap Half-Life", f"{hl:.0f} sessions" if hl is not None and hl < 2000 else "—",
+            "How long a gap takes to halve, whichever side closes it"
+            + (f"; a spell of today's word typically lasts {typ:.0f}." if typ is not None
                else "."),
             "neutral", tooltip=TOOLTIPS["stationarity"],
         )
@@ -422,8 +411,8 @@ def _render_model_quality_cards(model_stats, signal, read: dict | None = None):
         sp = (_num(signal, "model_spread") or 0.0) * 10000
         render_metric_card(
             "Model Spread", f"{sp:.0f} bps",
-            f"SD of the fair-value level itself. Above {UI_MODEL_SPREAD_HIGH:.0f} bps "
-            f"(p90 of history) = the level is poorly pinned.",
+            f"How closely the fair-value level is placed; under {UI_MODEL_SPREAD_LOW:.0f} bps is close. Above {UI_MODEL_SPREAD_HIGH:.0f} bps, wider "
+            f"than on 90% of its past sessions, it is poorly pinned.",
             "success" if sp < UI_MODEL_SPREAD_LOW else "warning" if sp < UI_MODEL_SPREAD_HIGH else "danger",
             tooltip=TOOLTIPS["model_spread"],
         )
@@ -445,9 +434,8 @@ def _render_drivers(engine) -> None:
     if not impacts:
         render_empty_state(
             "Driver contributions unavailable",
-            "Per-block contributions appear once the valuation pass completes with an "
-            "admitted cross-section.",
-            eyebrow="Mūla · Drivers",
+            "They appear once enough other markets have the history to take part in the valuation.",
+            eyebrow="Mūla",
         )
         return
     items = list(impacts.items())[:15]          # already sorted by contribution
@@ -460,13 +448,16 @@ def _render_drivers(engine) -> None:
         hovertemplate="%{y}: %{x:.1f}%<extra></extra>",
     ))
     fig.update_layout(**chart_layout(height=max(240, len(labels) * 26), show_legend=False))
-    style_axes(fig, x_title="Contribution %")
+    style_axes(fig, x_title="Share of the move %")
     fig.update_yaxes(showgrid=False)
-    render_chart_panel(fig, "mula_drivers", units="contribution to fair value", windowed=False,
-                       footer=f"{len(labels)} of {len(impacts)} asset-class blocks by current contribution.")
+    _all = len(labels) == len(impacts)
+    render_chart_panel(fig, "mula_drivers", context=_here("latest session · share of the total move, %"),
+                       footer=(f"All {len(labels)} asset-class blocks" if _all else
+                               f"The {len(labels)} largest of {len(impacts)} asset-class blocks")
+                       + ", largest first. The shares add up to 100% over all blocks.")
     hist = engine.get_feature_impact_history() if hasattr(engine, "get_feature_impact_history") else None
     if hist is not None and not hist.empty:
-        render_sub_header("Contribution over time")
+        render_sub_header("Shares over time")
         # Rows are samples, one every `step` sessions; each is labelled by its session's date
         # (it was labelled by its position in the series, "2,851.00"), newest first.
         tail = hist.tail(10)
@@ -476,8 +467,8 @@ def _render_drivers(engine) -> None:
             view = view.set_index("date")
         view = view.iloc[::-1]
         render_table_panel(view, "mula-drivers-history", index_label="Date",
-                           units="% contribution to fair value" + (f" · every {step} sessions" if step > 1 else ""),
-                           windowed=False, max_rows=10, max_height=240)
+                           context=_here(f"last {len(view)} samples" + (f", one every {step} sessions" if step > 1 else "") + " · share, %"),
+                           max_rows=10, max_height=240)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -516,7 +507,7 @@ def _render_window_agreement(ts_filtered, x_axis, signal, windows):
     fig.add_trace(go.Scatter(x=x_axis, y=cb.clip(upper=0), fill="tozeroy",
                              fillcolor=chart_rgba("emerald", 0.08), line=dict(width=0),
                              showlegend=False, hoverinfo="skip"), row=1, col=1)
-    fig.add_trace(go.Scatter(x=x_axis, y=cb, mode="lines", name="Window agreement (DDM)",
+    fig.add_trace(go.Scatter(x=x_axis, y=cb, mode="lines", name="Window agreement",
                              line=dict(color=chart_color("violet"), width=1.4)), row=1, col=1)
     for y, nm in ((strong, "rose"), (-strong, "emerald")):
         fig.add_hline(y=y, line_dash="dot", line_color=chart_rgba(nm, 0.25), line_width=0.5,
@@ -532,7 +523,7 @@ def _render_window_agreement(ts_filtered, x_axis, signal, windows):
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM + 80))
     style_axes(fig, y_title="Agreement", y_range=[-100, 100], row=1, col=1)
     style_axes(fig, y_title="% of windows", y_range=[0, 100], row=2, col=1)
-    render_chart_panel(fig, "fvo_ddm", units=f"windows {'/'.join(str(w) for w in windows)}d")
+    render_chart_panel(fig, "fvo_ddm", units="windows of " + ", ".join(str(w) for w in windows[:-1]) + f" and {windows[-1]} sessions" if len(windows) > 1 else "")
 
     cv = _num(signal, "conviction_score")
     if cv is None:
@@ -541,20 +532,19 @@ def _render_window_agreement(ts_filtered, x_axis, signal, windows):
     n_w = len(windows)
     if abs(cv) >= strong:
         title, tone = ("PERSISTENTLY CHEAP" if cv < 0 else "PERSISTENTLY RICH"), "neutral"
-        body = (f"Window agreement {cv:+.0f} — beyond this instrument's own p90. Across recent sessions the "
+        body = (f"Window agreement {cv:+.0f} — stronger than on 90% of this instrument's past sessions. Lately the "
                 f"gap has read unusually {'low' if cv < 0 else 'high'} against its own history; the "
                 f"measure accumulates, so it can outlast today's windows.")
     elif abs(cv) >= moderate:
         title, tone = ("LEANS CHEAP" if cv < 0 else "LEANS RICH"), "neutral"
-        body = (f"Window agreement {cv:+.0f} — past p75. Across recent sessions the gap "
+        body = (f"Window agreement {cv:+.0f} — stronger than on 75% of this instrument's past sessions. Lately the gap "
                 f"has leaned {'cheap' if cv < 0 else 'rich'} for this instrument.")
     else:
         title, tone = "NOT UNUSUAL", "neutral"
         body = f"Window agreement {cv:+.0f} — the gap is within its ordinary range on these windows."
     body += (f" Right now {os_:.0f}% of the {n_w} windows read it cheap and {ob_:.0f}% rich."
-             " This restates the oscillator on longer windows (across the catalogue the 1-year "
-             "window correlates ≈ 0.95 with it) and has no forward record of its own, so it is "
-             "uncoloured: it says how unusual the gap is, not what follows.")
+             " This restates the oscillator on longer windows and has no record of its own of what "
+             "followed: it says how unusual the gap is, not what comes next.")
     render_interpretation_card(title=title, body=body, color=tone)
 
 
@@ -573,17 +563,17 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
         claim = "No valuation has been published for this instrument yet."
     elif abs(fvo) < CLAIM_SIGMA:
         claim = (f"{active_target} trades {abs(pct):.1f}% {'below' if pct < 0 else 'above'} the level "
-                 f"{_n_inst} instruments across {_n_blocks} asset-class blocks imply — within half "
-                 f"a typical session's miss of fair value, so no claim is made.")
+                 f"{_n_inst} instruments in {_n_blocks} asset-class blocks imply. That is within half "
+                 f"of a typical session's miss, so no claim is made.")
     else:
         claim = (f"{active_target} trades {abs(pct):.1f}% {'below' if pct < 0 else 'above'} the level "
-                 f"{_n_inst} instruments across {_n_blocks} asset-class blocks imply "
+                 f"{_n_inst} instruments in {_n_blocks} asset-class blocks imply "
                  f"({fvo:+.2f}σ): {valuation_state(fvo).lower()}.")
     if signal.get("asof_row_withheld"):
         claim += (f" The latest session was not valued ({signal.get('withheld_reason') or 'withheld'}); "
                   f"this is the last session that was.")
 
-    render_section_header("Mūla — The Valuation Call", claim, icon="target", accent="violet")
+    render_section_header("Mūla — The Valuation", claim, icon="target", accent="violet")
     _render_read(signal, ts, edge, horizon, read)
 
     render_section_header(
@@ -597,16 +587,16 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
 
     render_section_header(
         "Error Correction — Does Price Close the Gap?",
-        "A stationary gap is not yet a trade: it can close by fair value moving to price. This "
-        "is the price-side read — how price moves after a call could have been entered, and "
-        "which forecast family has actually predicted it.",
+        "A gap can also close by fair value moving to price, which earns nothing. This asks how "
+        "price moves once a call could have been entered, and which forecast of it, from the gap "
+        "or from momentum, has done better.",
         icon="crosshair", accent="violet",
     )
     _render_error_correction(ts_filtered, x_axis, signal, horizon, read)
 
     render_section_header(
         "Model Quality",
-        "What the valuation is made of on this instrument: whether the world's slices agree, "
+        "What the valuation is made of on this instrument: whether the asset classes agree, "
         "how long a gap lasts, and how tightly the level is pinned.",
         icon="cpu", accent="violet",
     )
@@ -614,16 +604,17 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
 
     render_section_header(
         "Walk-Forward Edge",
-        f"When Mūla called this instrument cheap or rich, did it move that way over the next "
-        f"{horizon} sessions? Scored on non-overlapping windows, period by period.",
+        f"When price sat further below fair value, did it do better over the next {horizon} sessions? "
+        f"Every valued session is graded here, not only those with a claim: the call's own record is "
+        f"on System.",
         icon="trending", accent="violet",
     )
-    render_edge_panel(edge, "mula", what="Mūla's call")
+    render_edge_panel(edge, "mula", what="Mūla's lean")
 
     render_section_header(
         "What Drives Fair Value",
-        "How far fair value moves when each asset-class block is removed and the valuation "
-        "refitted — an ablation, not a coefficient read-off.",
+        "How far fair value moves when each asset-class block is left out and the valuation "
+        "refitted, as a share of all the moves together.",
         icon="bar-chart", accent="violet",
     )
     _render_drivers(engine)
@@ -631,9 +622,8 @@ def render_mula_tab(engine, ts_filtered, x_axis, signal, model_stats, ts, active
     _windows = tuple(getattr(engine, "lookback_windows", ()) or ())
     render_section_header(
         "Window Agreement",
-        "The gap against its own 1-month, 1-quarter and 1-year history: how broad and how "
-        "unusual the mispricing is for this instrument. Evidence about the call, not a second "
-        "call.",
+        "The gap against its own past month, quarter and year: how many of the three read it as "
+        "unusually cheap or rich, smoothed over recent sessions.",
         icon="layers", accent="violet",
     )
     _render_window_agreement(ts_filtered, x_axis, signal, _windows)

@@ -109,16 +109,17 @@ estimators' origin does not move from day to day.
 - **Mūla** — price against fair value with the oscillator and its no-claim
   band; the error-correction read; model quality; drivers; how broad the
   mispricing is across 1-month / 1-quarter / 1-year windows.
-- **Swayam** — net breadth, the effective number of independent views, which
-  views carry weight, the regime underneath.
+- **Swayam** — net breadth (each view counted by its weight), the effective
+  number of independent views, which views carry weight, the regime underneath.
+  A view's name is the sessions it looks back over and what it reads (`L22·PRICE`).
 - **Convergence** — sign agreement beside its 5-session-return stand-in, the
   consensus, lean against lean, the divergences table (descriptive).
-- **Precedent** — the base rate against the target's own drift, with its
-  distinct-episode count; the matcher's hit rate against drift's at every
+- **Precedent** — the base rate against the target's own drift, with how many
+  equally close matches it is worth; the matcher's hit rate against drift's at every
   horizon (±2 SE) and its calibration on this target; the closest analogs.
 - **System** — each engine's lean IC, the call's record by side for this target
   and its class, how the gap has closed (price vs fair value, by side),
-  data-layer health. Every IC is read against its own standard error.
+  whether the data source is answering, and where the data is kept. Every IC is read against its own standard error.
   **Data** — the joined record, exportable.
 
 **Addresses.** Every page and target has one: `/?target=Gold`,

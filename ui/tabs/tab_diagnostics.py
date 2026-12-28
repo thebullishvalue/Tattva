@@ -21,6 +21,7 @@ on a fair value that tracks price, so they were green on every target.
 
 from __future__ import annotations
 
+import html
 import time
 
 import numpy as np
@@ -30,14 +31,15 @@ import streamlit as st
 
 from ui.theme import (chart_layout, style_axes,
                       chart_color, grid_rgba)
-from ui.components import (render_metric_card, render_section_header,
+from ui.components import (CLASS_WORDS, render_metric_card, render_section_header,
                            render_empty_state, render_chart_panel, render_table_panel,
-                           render_note, edge_tier, edge_periods)
+                           render_interpretation_card, edge_tier, edge_periods)
 from core.config import UI_CHART_HEIGHT_MEDIUM
 from data.cache import all_caches
 from data.circuit_breaker import all_circuits, CircuitState
 from data import store as data_store
 from pipeline import ledger
+from ui import usage
 
 #: The engines graded on the System page, in reading order: key in the
 #: ``edges`` session dict → (display name, what is graded).
@@ -45,6 +47,19 @@ _EDGE_ROWS = (
     ("mula", "Mūla", "the valuation lean (−oscillator ÷ 2, capped at ±1)"),
     ("swayam", "Swayam", "net breadth (oversold − overbought)"),
 )
+
+
+#: What each kept store holds, as the page names it.
+_CACHE_NAMES = {"ohlcv": "Target Prices", "macro": "Market Data", "symbol_resolution": "Stock Symbols"}
+
+
+def _span(seconds: float) -> str:
+    """``3600`` → ``"1 hour"``."""
+    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")):
+        if seconds >= size:
+            n = round(seconds / size)
+            return f"{n:g} {word}{'s' if n != 1 else ''}"
+    return "no time"
 
 
 def _render_edges(edges: dict, horizon: int) -> None:
@@ -56,12 +71,12 @@ def _render_edges(edges: dict, horizon: int) -> None:
         tier, chip = edge_tier(ic, e.get("se"))
         pos, nb = edge_periods(e)
         rows.append({
-            "Engine": name, "Graded": what,
+            "Engine": name, "Lean graded": what,
             "IC": f"{ic:+.3f}" if ic is not None and np.isfinite(ic) else "—",
-            "± SE": f"{e['se']:.3f}" if e.get("se") is not None and np.isfinite(e.get("se")) else "—",
-            "Calls": int(e.get("n", 0) or 0),
-            "Periods +": f"{pos}/{nb}" if nb else "—",
-            "Read": chip,
+            "Standard error": f"{e['se']:.3f}" if e.get("se") is not None and np.isfinite(e.get("se")) else "—",
+            "Windows": int(e.get("n", 0) or 0),
+            "Periods above zero": f"{pos}/{nb}" if nb else "—",
+            "Verdict": chip.capitalize(),
         })
         for b in e.get("blocks") or []:
             if b.get("ic") is not None and np.isfinite(b.get("ic")):
@@ -69,13 +84,16 @@ def _render_edges(edges: dict, horizon: int) -> None:
     if not any(r["IC"] != "—" for r in rows):
         render_empty_state(
             "Nothing graded yet",
-            "The walk-forward edges need roughly a year of published history past each "
-            "engine's warm-up before a non-overlapping read exists.",
+            "Each engine needs about a year of readings, after the history it learns from, before its "
+            "lean can be graded.",
             eyebrow="System",
         )
         return
-    render_table_panel(pd.DataFrame(rows), "system-edges", units=f"non-overlapping {horizon}d IC", windowed=False,
-                       label_col="Engine", max_height=200)
+    render_table_panel(pd.DataFrame(rows), "system-edges", units=f"IC over the next {horizon} sessions, windows not overlapping", windowed=False,
+                       label_col="Engine", max_height=200,
+                       footer="IC is how well the lean ranked the moves that followed: 0 = not at all, +1 = perfectly. "
+                              "A measured edge needs two standard errors, and a lasting one is above zero in most "
+                              "periods, not large in one.")
     if bars:
         fig = go.Figure()
         colours = {"Mūla": "violet", "Swayam": "cyan"}
@@ -87,51 +105,51 @@ def _render_edges(edges: dict, horizon: int) -> None:
         fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM), barmode="group")
         style_axes(fig, y_title="IC per period")
         render_chart_panel(fig, "system-edge-blocks", units="IC per period, by engine", windowed=False)
-    render_note("Read is the IC against its own standard error: a measured edge needs two of "
-                "them. A durable edge is also positive in most periods, not large in one.")
 
 
 def _render_call_record(edges: dict, target: str, horizon: int) -> None:
     """The call as issued: this target, and its asset class pooled."""
-    from core.trust import LICENCE_T, class_record, clears, licence, live_confirmation
+    from core.trust import LICENCE_T, class_record, clears, licence, live_confirmation, load_record
+    from pipeline.livecheck import CONFIRM_T, MIN_INDEPENDENT
     render_section_header(
         "The Call's Record",
-        f"Claims as they are issued — entered at the next close, held {horizon} sessions — "
-        f"against what the same direction earned on any day. The class row is what licenses "
-        f"a call; one target's own rows cannot.",
+        f"Every past claim, entered at the next close and held {horizon} sessions, against what the "
+        f"same direction earned on any day. Only the asset class's rows can license a call; one "
+        f"target's own have too few claims.",
         icon="target", accent="accent",
     )
     own, cls = edges.get("call") or {}, class_record(target) or {}
+    disc = float((load_record() or {}).get("breadth_discount") or 1)
     rows = []
-    for scope, rec in (("This target", own), (f"Asset class ({cls.get('asset_class', '—')})", cls)):
+    for scope, rec in (("This target", own), (f"Asset class ({CLASS_WORDS.get(cls.get('asset_class'), '—')})", cls)):
         for side, name in (("long", "Buy claims"), ("short", "Sell claims")):
             r = (rec or {}).get(side) or {}
             if not r.get("n_claims"):
                 continue
             rows.append({
                 "Scope": scope, "Side": name, "Claims": int(r["n_claims"]),
-                "Hit %": r.get("hit"), "Any-day %": r.get("base"),
-                "Excess bps": r.get("excess_bps"), "t": r.get("t"),
+                "Right %": r.get("hit"), "Any day %": r.get("base"),
+                "Excess, bps": r.get("excess_bps"), "t": r.get("t"),
                 "t (dates)": r.get("t_dates") if scope != "This target" else None,
-                "Licensed": ({"licensed": "yes", "pending": "live pending", "no": "no"}[
+                "Licensed": ({"licensed": "yes", "pending": "live record pending", "no": "no"}[
                     licence(r, live_confirmation(target, side) if clears(r) else None)]
                     if scope != "This target" else "—"),
             })
     if not rows:
         render_empty_state("No graded claims yet",
-                           "A claim is graded once its holding window has closed.", eyebrow="System")
+                           f"A claim is graded {horizon} sessions after it was entered, and none here is that old.", eyebrow="System")
         return
     render_table_panel(pd.DataFrame(rows), "system-call-record", windowed=False, label_col="Scope",
-                       units="as issued, in excess of always holding the direction", max_height=220,
-                       col_precision={"Hit %": 1, "Any-day %": 1, "Excess bps": 0, "t": 2, "t (dates)": 2,
-                                      "Claims": 0})
-    render_note(f"A side's backtest clears when the smaller of its two t's is at least {LICENCE_T:g} and "
-                "its hit rate beats the any-day base. t counts one independent claim per horizon per "
-                "target, halved because a class's targets move together; t (dates) measures that "
-                f"dependence instead. {LICENCE_T:g}, not 2, because ten sides are tested at once: it keeps "
-                "the chance that any side clears on noise near 5%. A side that clears becomes a licence "
-                "only once the closing run's own Reads of it (the live record below) have ten "
-                "independent calls and a live t of at least 1 in the backtest's units.")
+                       units="excess = earned beyond always holding the direction", max_height=220,
+                       col_precision={"Right %": 1, "Any day %": 1, "Excess, bps": 0, "t": 2, "t (dates)": 2,
+                                      "Claims": 0},
+                       footer=f"A side's backtest clears when the smaller of its two t's is at least {LICENCE_T:g} "
+                              f"and it was right more often than on any day. t counts one claim per {horizon} "
+                              f"sessions per target and divides by {disc:g} because a class's targets move together; "
+                              f"t (dates) measures that from the dates instead. The bar is {LICENCE_T:g}, not 2, "
+                              "because ten sides are tested at once. A side that clears is licensed only once its "
+                              f"own closing Reads have {MIN_INDEPENDENT} independent calls and a live t of at least "
+                              f"{CONFIRM_T:g}.")
 
 
 def _render_gap(edges: dict, signal: dict, horizon: int) -> None:
@@ -147,7 +165,7 @@ def _render_gap(edges: dict, signal: dict, horizon: int) -> None:
     value catching up — the part a trade could earn.
     """
     render_section_header(
-        "How the Gap Has Closed",
+        "How The Gap Has Closed",
         f"Every past claim on this target, followed {horizon} sessions: did the gap narrow, and "
         f"did price or fair value do the closing? A gap that closes by fair value moving is a "
         f"valuation catching up, not a price forecast.",
@@ -162,32 +180,33 @@ def _render_gap(edges: dict, signal: dict, horizon: int) -> None:
         rows.append({"Claims": name, "Sessions": int(c["n"]),
                      "Narrowed %": c.get("narrowed_pct"), "Gap closed %": c.get("closure_pct"),
                      "Price share %": c.get("price_share")})
-    if rows:
-        render_table_panel(pd.DataFrame(rows), "system-gap-closure", windowed=False, label_col="Claims",
-                           units=f"over the next {horizon} sessions", max_height=200,
-                           col_precision={"Narrowed %": 0, "Gap closed %": 0, "Price share %": 0,
-                                          "Sessions": 0})
-    else:
-        render_note("No claim on this target has completed its holding window yet.")
     hl = signal.get("ou_half_life")
     hist = (edges.get("read") or {}).get("history") or {}
     bits = []
     if hl is not None and np.isfinite(hl):
-        bits.append(f"The gap's own half-life is {float(hl):.0f} sessions (full-history OU fit) — its "
-                    f"persistence however it closes.")
+        bits.append(f"Over the full history a gap took {float(hl):.0f} sessions to halve, whichever side closed "
+                    f"it (Mūla's own card gives recent sessions more weight).")
     if hist.get("typical") is not None and np.isfinite(hist.get("typical")):
-        bits.append(f"A run of one valuation word typically lasts {float(hist['typical']):.0f} sessions.")
+        bits.append(f"A spell of one valuation word typically lasts {float(hist['typical']):.0f} sessions.")
     bits.append("Price share: 100% = price did all the closing; 0% = fair value did; below 0 = "
                 "price moved further away while fair value closed the gap.")
-    render_note(" ".join(bits))
+    if not rows:
+        render_empty_state("No finished claims yet",
+                           f"A claim is followed for {horizon} sessions, and none on this target is that old.",
+                           eyebrow="System")
+        return
+    render_table_panel(pd.DataFrame(rows), "system-gap-closure", windowed=False, label_col="Claims",
+                       units=f"over the next {horizon} sessions", max_height=200,
+                       col_precision={"Narrowed %": 0, "Gap closed %": 0, "Price share %": 0, "Sessions": 0},
+                       footer=" ".join(bits))
 
 
 def render_diagnostics_tab(engine, signal, horizon: int = 10):
     """System — edges, learner, gap statistics, data layer."""
     render_section_header(
-        "Walk-Forward Edge — Every Engine",
-        f"Each engine's lean against the {horizon}-day forward return, on non-overlapping "
-        f"windows: the same grading every engine page shows for itself.",
+        "Walk-Forward Edge — Both Engines",
+        f"Did the price move the way each engine leaned over the next {horizon} sessions? The same "
+        f"grading as on each engine's own page.",
         icon="trending", accent="accent",
     )
     _render_edges(st.session_state.get("edges") or {}, horizon)
@@ -200,8 +219,8 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
     # 4. DATA LAYER HEALTH — cache hit rate + circuit breaker state per source
     # ═══════════════════════════════════════════════════════════════════════
     render_section_header(
-        "Data Layer Health",
-        "Two-tier cache statistics and circuit-breaker state for each external service.",
+        "Data Source",
+        "How much this server answered from data it already held, and whether the source is answering.",
         icon="database",
         accent="cyan",
     )
@@ -212,31 +231,22 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
         s = cache.stats()
         hit_pct = s["hit_rate"] * 100.0
         total = s["hits"] + s["misses"]
-        # Color: green ≥70% hit rate, amber 30-70%, rose <30% (or no data)
-        if total == 0:
-            color_cls = "neutral"
-        elif hit_pct >= 70:
-            color_cls = "success"
-        elif hit_pct >= 30:
-            color_cls = "warning"
-        else:
-            color_cls = "danger"
         last_fetch = s["last_fetch_time"]
         if last_fetch:
             mins = (time.time() - last_fetch) / 60.0
-            sub = f"{s['disk_entries']} disk · last fetch {mins:.0f}m ago"
+            sub = f"last fetched {mins:.0f} min ago"
         else:
-            sub = f"{s['disk_entries']} disk · no fetch this run"
+            sub = "not fetched since the server started"
         with col:
             render_metric_card(
-                f"CACHE · {s['namespace'].replace('_', ' ').upper()}",
+                f"{_CACHE_NAMES.get(s['namespace'], s['namespace'])} Reused",
                 f"{hit_pct:.0f}%" if total else "—",
                 sub,
-                color_cls,
+                "neutral",       # a new server starts at 0%: that is not a fault
                 tooltip=(
-                    f"{s['hits']} hits / {s['misses']} misses · "
-                    f"{s['stale_hits']} stale-fallback · "
-                    f"{s['writes']} writes · TTL {s['ttl_seconds']}s · version {s['version']}"
+                    f"Answered from data already held: {s['hits']:,} of {total:,} requests since the server "
+                    f"started. It is held for {_span(s['ttl_seconds'])}, and an older copy stood in when "
+                    f"the source failed {s['stale_hits']:,} time{'s' if s['stale_hits'] != 1 else ''}."
                 ),
             )
 
@@ -247,29 +257,29 @@ def render_diagnostics_tab(engine, signal, horizon: int = 10):
         state = st_dict["state"]
         if state == CircuitState.CLOSED.value:
             color_cls = "success"
-            label_val = "CLOSED"
+            label_val = "Answering" if st_dict["success_count"] or st_dict["last_failure"] else "Ready"
         elif state == CircuitState.HALF_OPEN.value:
             color_cls = "warning"
-            label_val = "HALF-OPEN"
+            label_val = "Being tested"
         else:
             color_cls = "danger"
-            label_val = "OPEN"
+            label_val = "Paused"
         last_fail = st_dict["last_failure"]
         if last_fail:
             mins = (time.time() - last_fail) / 60.0
-            sub = f"{st_dict['failure_count']} fails · last {mins:.0f}m ago"
+            sub = f"{st_dict['failure_count']} failed in a row · last failure {mins:.0f} min ago"
         else:
-            sub = f"{st_dict['success_count']} successful calls"
+            sub = (f"{st_dict['success_count']:,} answered, none failed" if st_dict["success_count"]
+                   else "not asked since the server started")
         with col:
             render_metric_card(
-                f"CIRCUIT · {st_dict['name'].upper()}",
+                "Yahoo Finance" if st_dict["name"] == "yfinance" else st_dict["name"],
                 label_val,
                 sub,
                 color_cls,
                 tooltip=(
-                    f"Threshold: {st_dict['failure_threshold']} failures · "
-                    f"Recovery: {st_dict['recovery_timeout']:.0f}s · "
-                    f"OPEN blocks calls; HALF-OPEN allows 1 test call after recovery timeout."
+                    f"After {st_dict['failure_threshold']} failures in a row Tattva stops asking for "
+                    f"{_span(st_dict['recovery_timeout'])}, then tries once before going on."
                 ),
             )
 
@@ -280,15 +290,14 @@ def data_home_note(state: dict) -> str:
     """Where the panel and the ledger are kept, in one sentence or two. Pure."""
     import html as _html
     if not state.get("kept"):
-        return ("Nothing is kept between restarts: a fresh server fetches the whole panel from the "
-                "source again, and the Reads shown are not recorded. Name a private repository under "
-                "[storage] in the app's secrets to keep the panel's settled prints and a ledger of "
-                "every Read there.")
+        return ("Nothing is kept between restarts: a fresh server fetches all the market data again, and "
+                "the Reads shown are not recorded. To keep both, name a private repository under "
+                "[storage] in the app's secrets (the Guide says how).")
     where = _html.escape(f"{state['repo']}/{state['path']}")
     if state.get("error"):
         return (f"The data is kept in {where}, but the last exchange with it failed "
-                f"({_html.escape(str(state['error']))}). This run used the live pull; nothing is "
-                f"saved until the repository answers again.")
+                f"({_html.escape(str(state['error']))}). This run used prices fetched live; nothing "
+                f"is saved until the repository answers again.")
     kinds = state.get("kinds") or {}
     panel, reads = kinds.get("panel") or {}, kinds.get("reads") or {}
     n = int(panel.get("months") or 0)
@@ -300,8 +309,8 @@ def data_home_note(state: dict) -> str:
             return str(v)
     first, last = _month(panel.get("first")), _month(panel.get("last"))
     span = first if first == last else f"{first} to {last}"
-    held = (f"{n:,} month{'s' if n != 1 else ''} of the panel, {span}"
-            if n else "no panel months yet (the first save is on its way)")
+    held = (f"{n:,} month{'s' if n != 1 else ''} of market prices, {span}"
+            if n else "no months of prices yet (the first save is on its way)")
     r = int(reads.get("rows") or 0)
     led = f"{r:,} Read{'s' if r != 1 else ''} in the ledger" if r else "no Reads in the ledger yet"
     saved = state.get("saved_at")
@@ -309,8 +318,8 @@ def data_home_note(state: dict) -> str:
     if saved is not None:
         ist = pd.Timestamp(saved).tz_convert("Asia/Kolkata")
         when = f", last saved {ist:%d %b %H:%M} IST"
-    return (f"The data is kept in {where}: {held}, and {led}{when}. A restart restores the panel from "
-            f"there and fetches live only the sessions since; a stored print is never overwritten.")
+    return (f"The data is kept in {where}: {held}, and {led}{when}. A restart restores the prices from "
+            f"there and fetches only the sessions since; a stored price is never overwritten.")
 
 
 def live_record_rows(result: dict) -> pd.DataFrame:
@@ -319,10 +328,10 @@ def live_record_rows(result: dict) -> pd.DataFrame:
     rows = []
     for c, sides in result.items():
         for side, j in sides.items():
-            rows.append({"Class": CLASS_NAMES.get(c, c), "Side": side, "Calls": j["n_calls"],
-                         "Independent": j["n_effective"], "Live %": j["live_hit"],
-                         "Backtest %": j["backtest_hit"], "z": j["z"], "Live t": j.get("t_live"),
-                         "Status": j["status"]})
+            rows.append({"Class": (lambda n: n[:1].upper() + n[1:])(CLASS_NAMES.get(c, c)), "Side": side.capitalize(), "Calls": j["n_calls"],
+                         "Independent": j["n_independent"], "Right live %": j["live_hit"],
+                         "Right in backtest %": j["backtest_hit"], "z": j["z"], "Live t": j.get("t_live"),
+                         "Verdict": j["status"].capitalize()})
     return pd.DataFrame(rows)
 
 
@@ -332,55 +341,58 @@ def _render_live_record() -> None:
     try:
         result = livecheck.live_vs_backtest(data_store.archived("reads"), data_store.archived("panel"))
     except Exception as e:  # noqa: BLE001 - a report must not break the page
-        render_note(f"Live record against the backtest: not measured ({type(e).__name__}).")
+        usage.event("source", "failed", "live record", once=True, why=f"{type(e).__name__}: {e}")
+        render_empty_state("The live record is not shown",
+                           "The kept Reads could not be graded just now. Open this page again in a few minutes.",
+                           eyebrow="System")
         return
     if not result:
         return
-    render_table_panel(live_record_rows(result), "system-live-record", "Live Calls Against The Backtest",
-                       units="closing Reads whose horizon has passed", windowed=False, label_col="Class",
-                       max_height=360, col_precision={"Independent": 1, "Live %": 0, "Backtest %": 0, "z": 1,
-                                                       "Live t": 2},
-                       sign_color_cols={"z", "Live t"})
     from core.trust import load_record
     rec = load_record() or {}
     h, lag, disc = int(rec.get("horizon") or 10), int(rec.get("lag") or 0), float(rec.get("breadth_discount") or 1)
-    render_note(f"Each closing Read of CHEAP or RICH is graded the way the backtest graded its calls: the "
-                f"move over {h} sessions entered {lag} session{'s' if lag != 1 else ''} after the Read (and "
-                f"never at a close the Read was issued after), on the target's final prints. Calls on "
-                f"adjacent sessions share most of their window, so a "
-                f"target counts one independent call per horizon, and a class's count is divided by "
-                f"{disc:g} because its targets move together. "
-                f"A side is judged once it has {livecheck.MIN_INDEPENDENT} independent calls, and is below "
-                f"when its live hit rate is at least {livecheck.EVIDENCE_T:g} standard errors under the "
-                f"backtest's; the app then says so in the notice rail. That watch has little power for "
-                f"years. Live t is the calls' move in excess of holding their direction through the live "
-                f"window, in the backtest's units: a side whose backtest clears is licensed only once it "
-                f"has {livecheck.MIN_INDEPENDENT} independent calls and a live t of at least "
-                f"{livecheck.CONFIRM_T:g}.")
+    foot = (f"Each closing Read of cheap or rich is graded as the backtest graded its calls: the move over {h} "
+            f"sessions, entered {lag} session{'s' if lag != 1 else ''} after the Read and never at a close it was "
+            f"issued after. Calls on adjacent sessions share most of their window, so a target counts one "
+            f"independent call per {h}; z and the live t divide that count by at least {disc:g} again, because a "
+            f"class's targets move together. A side is judged from {livecheck.MIN_INDEPENDENT} independent calls, "
+            f"and is below when it was right less often than the backtest by {livecheck.EVIDENCE_T:g} standard "
+            f"errors; a notice then says so. Too few calls for that are expected for years. The live t is what "
+            f"the calls earned beyond holding their direction, over its standard error.")
+    render_table_panel(live_record_rows(result), "system-live-record", "Live Calls Against The Backtest",
+                       context=f"every ready-made target · closing Reads at least {h} sessions old", label_col="Class",
+                       max_height=360, col_precision={"Independent": 1, "Right live %": 0, "Right in backtest %": 0,
+                                                       "z": 1, "Live t": 2},
+                       sign_color_cols={"z", "Live t"}, footer=foot)
 
 
 def _render_data_home(target: str, signal: dict) -> None:
     """The archive's state, and the Reads the ledger holds for this target."""
     state = data_store.status()
-    render_note(data_home_note(state))
     if not state.get("kept"):
+        render_interpretation_card("Where the data is kept", data_home_note(state))
         return
+    said = [data_home_note(state)]
     lag = ledger.closing_lag()
     if lag is not None:
-        render_note(f"Closing run: newest closing Read for {lag['last']:%d %b %Y}"
-                    + (" (current)." if lag["behind"] < ledger.CLOSING_LAG_WARN
+        said.append(f"The nightly closing run's newest Read is for {lag['last']:%d %b %Y}"
+                    + (", which is current." if lag["behind"] < ledger.CLOSING_LAG_WARN
                        else f", {lag['behind']} business days ago: it has stopped (see the notice above)."))
     else:
-        render_note("Closing run: no closing Read kept yet; the first arrives after the next 04:01 IST run.")
+        said.append("No closing Read is kept yet; the first arrives after the next 04:01 IST run.")
+    said += _kept_reads(target)
+    render_interpretation_card("Where the data is kept", "<br><br>".join(said))
     _render_live_record()
+
+
+def _kept_reads(target: str) -> list[str]:
+    """What the ledger holds for this target, in a sentence or two."""
     kept = ledger.history(target)
     if kept.empty:
-        return
+        return []
     n_close = int((kept["issued_by"] == "close").sum()) if "issued_by" in kept else 0
-    render_note(f"{len(kept):,} Read{'s' if len(kept) != 1 else ''} kept for {target} since "
+    return [f"{len(kept):,} Read{'s' if len(kept) != 1 else ''} kept for {html.escape(target)} since "
                 f"{pd.Timestamp(kept['date'].min()):%d %b %Y}, {n_close:,} of them by the closing run. "
-                f"The closing run reads every catalogue target once a session, after every market has "
-                f"closed (04:01 IST), and its Read is the session's record; a session it has not reached "
-                f"keeps the last Read the app showed. Written when issued and never rebuilt: unlike the "
-                f"record above, the ledger does not change when the engines do. Overview lists the newest "
-                f"under As Issued.")
+                f"That run reads every ready-made target once a session, after every market has closed "
+                f"(04:01 IST), and its Read is never rewritten; a session it has not reached keeps the last "
+                f"Read the app showed. Overview lists the newest under As Issued."]

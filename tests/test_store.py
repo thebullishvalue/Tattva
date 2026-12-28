@@ -323,7 +323,7 @@ def test_the_archive_writes_its_months_days_and_counts_in_words():
     assert "Jan 2015 to Dec 2026" in note and "2015-01" not in note
     one = data_home_note({**kept, "kinds": {"panel": {"months": 1, "first": "2026-12", "last": "2026-12"},
                                             "reads": {"rows": 1}}})
-    assert "1 month of the panel, Dec 2026," in one
+    assert "1 month of market prices, Dec 2026," in one
     target = next(iter(ALL_TARGETS))
     days = pd.bdate_range(end="2026-12-14", periods=10)
     df = pd.DataFrame({DATE_COL: days.strftime("%d-%m-%Y"), target: range(100, 110)})
@@ -331,9 +331,9 @@ def test_the_archive_writes_its_months_days_and_counts_in_words():
                                                  "revisions": {"BRENT": 3, "DXY": 1}}}
     _, notes = freshness(df, target, today=pd.Timestamp("2026-12-15").date())
     body = " ".join(n["body"] for n in notes)
-    assert "through 12 Dec 2026" in body and "(last print 11 Dec 2026)" in body and "2026-12-1" not in body
-    assert "1 predictor was missing" in body and "Its history" in body and "returns it fills" in body
-    assert "4 settled prints now read differently" in body and "(s)" not in body
+    assert "through 12 Dec 2026" in body and "(last price 11 Dec 2026)" in body and "2026-12-1" not in body
+    assert "1 input was not returned" in body and "Its history" in body and "returns it." in body
+    assert "4 settled prices now read differently" in body and "(s)" not in body
 
 
 # ── The closing run's Reads ─────────────────────────────────────────────────
@@ -613,9 +613,9 @@ def test_the_screen_and_the_rescale_are_said_in_words():
     _, notes = freshness(df, target, today=pd.Timestamp("2026-12-15").date())
     titles = {n["title"] for n in notes}
     body = " ".join(n["body"] for n in notes)
-    assert {"Source errors set aside", "A newest print looks out of line", "The source rescaled a series"} <= titles
+    assert {"Source errors set aside", "A newest price looks out of line", "The source rescaled a series"} <= titles
     assert "USD/ZAR (08 Dec 2026)" in body and "USD/VND" not in body          # only the recent stretch
-    assert "UUP (x0.5)" in body and "Copper (14 Dec 2026)" in body and "1 print jumped" in body
+    assert "UUP (x0.5)" in body and "Copper (14 Dec 2026)" in body and "1 price jumped" in body
 
 
 # ── 3.9.3: growth guard ─────────────────────────────────────────────────────

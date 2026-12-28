@@ -9,6 +9,30 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.22.0] — 2026-12-28
+Every word on every page was read beside the code that makes the figure. No figure, call or kept Read changes.
+
+### Fixed
+- **The Record line was coloured by the wrong rule.** It turned green from 1.3 standard errors, and red when there was no record at all.
+  It now takes 2 either way, as the note under the card says, and stays amber otherwise.
+- **Green no longer means rich in two tables.** On Data and in Swayam's single views, a positive gap or signal (stretched up) was green,
+  the opposite of the charts. Readings are now uncoloured.
+- **Words that did not match the code.** κ answers to the gap two sessions before, not yesterday's. Under 50%, not 40%, the momentum-only
+  forecast outweighs the two that use the gap. The walk-forward edge grades every session's lean, not only the calls. Swayam's shares count
+  views by weight, up to fifteen of them. The live record's "Independent" is now the count its ten-call rule uses. Which engine has a
+  measured edge is read from its grade, not written in.
+- **One name, two figures.** Price's share of closing, the gap's half-life and "valuation-led" each named two things; each now says which.
+- **On the board, σ was printed as Σ.**
+
+### Changed
+- **No loose lines.** The notes under tables and charts now stand in the foot of the panel they explain, "nothing here" stands in a box, and
+  where the data is kept is one box on System.
+- **Messages say what did not happen and what to do.** A page or analysis that fails no longer shows the program's own error; it goes to the log.
+- **Plain words.** Yahoo Finance, market data and "Modelled 10-Session Move" in place of yfinance, universe and ECM drift, also in the
+  downloaded file's column names. System's caches and circuit breaker are now "Data Source": how much was reused, and whether it is answering.
+- **Help on every input**, and on Overview's cards.
+- Swayam's views are ordered by the sessions they look back over, with upright labels.
+
 ## [3.21.3] — 2026-12-28
 ### Changed
 - **Universe has a globe for its icon**, in the rail and on its page. Its four squares looked like Overview's, right above it.

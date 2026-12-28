@@ -119,7 +119,7 @@ def resolve_stock_symbol(raw: str, market: str) -> tuple[str | None, str]:
 
     cleaned = (raw or "").strip().upper()
     if not cleaned or " " in cleaned or len(cleaned) > 20:
-        return None, f"'{raw}' is not a valid ticker symbol."
+        return None, f"'{raw}' is not a symbol: use one word of at most 20 characters, such as {'RELIANCE' if market == 'india' else 'AAPL'}."
 
     memo_key = (cleaned, market)
     cached = _symbol_cache.get(cleaned, market)
@@ -150,14 +150,13 @@ def resolve_stock_symbol(raw: str, market: str) -> tuple[str | None, str]:
         if outcome == "unavailable":
             unreachable = True
 
-    tried = " or ".join(f"{t} ({e})" for t, e in candidates)
     if unreachable:
-        return None, (f"Could not check '{raw}' — yfinance is not answering right "
-                      f"now (tried {tried}). Try again in a minute.")
+        return None, (f"'{raw}' could not be looked up: Yahoo Finance is not answering. "
+                      f"Try again in a minute.")
     if market == "india":
-        msg = f"'{raw}' not found on NSE (.NS) or BSE (.BO) via yfinance (tried {tried})."
+        msg = f"'{raw}' was not found on NSE or BSE. Check the spelling against the exchange's own symbol."
     else:
-        msg = f"'{raw}' not found on yfinance (tried {tried})."
+        msg = f"'{raw}' was not found on a US exchange. Check the spelling against the exchange's own symbol."
     # Size-bounded: a long-running server sees many typos.
     if len(_symbol_fail_memo) > 512:
         now = time.monotonic()

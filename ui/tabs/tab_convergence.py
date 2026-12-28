@@ -36,14 +36,14 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 from analytics.adaptive import tier_now
-from core.config import DIV_LOOKBACK, UI_CHART_HEIGHT_STACKED, UI_CHART_HEIGHT_MEDIUM
+from core.config import DIV_LOOKBACK, DIV_PERSISTENCE_THRESHOLD, UI_CHART_HEIGHT_STACKED, UI_CHART_HEIGHT_MEDIUM
 from core.config import get_instrument_config, InstrumentConfig
 from core.semantics import CLAIM_SIGMA, valuation_state
-from convergence.normalization import consensus_series
+from convergence.normalization import MIN_SCALE_OBS, consensus_series
 from ui.theme import chart_layout, style_axes, chart_color, chart_rgba, grid_rgba, panel_bg
 from ui.components import (render_kpi_strip, render_section_header, render_empty_state,
                            render_info_box, render_chart_panel, render_table_panel,
-                           render_note)
+                           edge_tier, panel_context as _here)
 
 #: Sessions the agreement share is taken over.
 AGREE_WINDOW = 60
@@ -52,16 +52,16 @@ TOOLTIPS = {
     "agreement": (
         "Of the recent sessions on which BOTH engines leaned — Mūla past its claim "
         "threshold, Swayam's net breadth past ±10 points on a session it observed — the "
-        "share on which they leaned the same way. Read it against the stand-in: the same "
-        "agreement with Swayam replaced by minus the sign of the 5-session return. Swayam "
-        "matches that stand-in on most sessions, so agreement mostly says how recent price "
-        "moves line up with the gap — a description, not a confirmation."
+        "share on which they leaned the same way. Read it against the stand-in: the agreement a "
+        "rule would get that knows only the last five sessions and leans against them. Where the "
+        "two are close, agreement says that recent price moves line up with the gap, no more."
     ),
     "consensus": (
         "The average of the two engines' readings, each scaled by its own history without "
         "re-centring, so zero still means 'no reading': Mūla's oscillator and Swayam's "
-        "average signal. Negative = both lean stretched down (bullish under the contrarian "
-        "read). Classified at this instrument's own p90 / p75."
+        "average signal. Negative = stretched down on balance, which the contrarian read takes as "
+        "bullish. It has a word when it is stronger than on 75% of this instrument's past "
+        "sessions, and 'strongly' past 90%."
     ),
 }
 
@@ -136,7 +136,7 @@ def _render_consensus_chart(cs: pd.DataFrame, sw_tier: float) -> None:
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_STACKED, show_legend=False))
     style_axes(fig, y_title="Consensus", row=1, col=1)
     style_axes(fig, y_title="Mūla σ", row=2, col=1)
-    style_axes(fig, y_title="Swayam", row=3, col=1)
+    style_axes(fig, y_title="Swayam signal", row=3, col=1)
     render_chart_panel(fig, "convergence_overlay", units="consensus · Mūla σ · Swayam signal", window=True)
 
 
@@ -163,7 +163,22 @@ def _render_lean_scatter(cdf: pd.DataFrame) -> None:
     fig.update_layout(**chart_layout(height=UI_CHART_HEIGHT_MEDIUM))
     fig.update_layout(hovermode="closest")      # one point at a time: unified, its heading was a bare "−0.445"
     style_axes(fig, x_title="Mūla lean (bullish +)", y_title="Swayam lean (bullish +)")
-    render_chart_panel(fig, "convergence_scatter", units="leans, bullish-positive, −1 … +1")
+    render_chart_panel(fig, "convergence_scatter", units="leans from −1 to +1, positive = bullish",
+                       footer=_grading_line(st.session_state.get("edges") or {}))
+
+
+def _grading_line(edges: dict) -> str:
+    """What each engine's lean has been worth on this target, read from its grade."""
+    said = []
+    for key, name in (("mula", "Mūla"), ("swayam", "Swayam")):
+        e = edges.get(key) or {}
+        said.append(f"{name}'s lean " + {
+            "measured": "has a measured edge", "negative": "has been wrong more than chance allows",
+            "noise": "has no measured edge"}.get(edge_tier(e.get("ic"), e.get("se"))[0], "is not graded yet"))
+    if all(t.endswith("has no measured edge") for t in said):
+        said = ["neither engine's lean has a measured edge"]
+    return (f"On this target {' and '.join(said)} (graded on System). Their agreement itself is "
+            f"described here, not graded.")
 
 
 def _stance(word) -> str:
@@ -175,8 +190,12 @@ def _render_divergences(window: int) -> None:
     """The divergence events, as a table — the last few sessions' worth. Descriptive only."""
     ev = st.session_state.get("divergence_events")
     if ev is None or not len(ev):
-        render_note("No divergence events: wherever both engines read, they did not point "
-                    "opposite ways.")
+        render_empty_state(
+            "No divergences",
+            "On no session did the engines point opposite ways, or one read strongly while the other "
+            "did not.",
+            eyebrow="Convergence",
+        )
         return
     e = ev.copy()
     e.index = pd.to_datetime(e.index, errors="coerce")
@@ -191,13 +210,16 @@ def _render_divergences(window: int) -> None:
         "Type": shown["divergence_type"].str.replace("_", " ").str.title().str.replace("Mula", "Mūla"),
         "Mūla": shown["mula_stance"].map(_stance), "Swayam": shown["swayam_stance"].map(_stance),
         "Severity": shown["severity"].round(2),
-        "Persistent": np.where(shown["persistent"].astype(bool), "yes", "no"),
+        "Repeated": np.where(shown["persistent"].astype(bool), "yes", "no"),
         "What happened": shown["description"],
     }, index=shown.index)
     render_table_panel(
-        tbl, "convergence-divergences", index_label="Date", windowed=False,
-        units=(f"{len(recent)} in the last {window} sessions" if len(recent)
-               else f"none in the last {window} sessions — most recent shown"),
+        tbl, "convergence-divergences", index_label="Date",
+        context=_here((f"{len(recent)} in the last {window} sessions"
+                       + (f" · newest {len(shown)} shown" if len(recent) > len(shown) else "")) if len(recent)
+                      else f"none in the last {window} sessions · newest {len(shown)} shown"),
+        footer=(f"Severity runs from 0 to 1. Repeated: {DIV_PERSISTENCE_THRESHOLD} or more of the same type in "
+                f"about the {window} sessions up to it."),
         max_rows=15, max_height=420,
     )
 
@@ -210,8 +232,8 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     if cdf is None or cdf.empty:
         render_empty_state(
             "No convergence read for this target",
-            "Convergence needs sessions where both engines published. Swayam reads the "
-            "target's own OHLCV, and none was available this run.",
+            "It needs sessions that both engines read. Swayam reads the target's own daily prices and "
+            "volumes, and the source returned none for this run.",
             eyebrow="Convergence",
         )
         return
@@ -261,7 +283,7 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
          "subtext": valuation_state(m_fvo).title() if m_fvo is not None else "—",
          "color_class": "neutral"},
         {"label": "Swayam Reads", "value": f"{s_avg:+.2f}" if s_avg is not None else "—",
-         "subtext": f"average signal · tier ±{_sw_tier:.2f}",
+         "subtext": f"average signal · marked past ±{_sw_tier:.2f}",
          "color_class": "neutral"},
     ], max_cols=4, key="conv-read")
 
@@ -270,7 +292,7 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     if _nn_last is not None and len(cdf) and pd.Timestamp(_nn_last).normalize() < cdf.index[-1].normalize():
         render_info_box(
             "Swayam carried forward",
-            f"The instrument's own OHLCV ends {pd.Timestamp(_nn_last):%d %b %Y}; later sessions "
+            f"The instrument's own daily prices end {pd.Timestamp(_nn_last):%d %b %Y}; later sessions "
             f"(through {cdf.index[-1]:%d %b %Y}) carry Swayam's last reading forward, so its side of "
             f"the comparison is provisional on those dates.",
             color="amber",
@@ -279,16 +301,16 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     # ── 2 · The consensus and its inputs ─────────────────────────────────
     render_section_header(
         "Consensus — The Two Readings, Averaged",
-        "Top: the consensus, each marker classified at the tier knowable on its own date. "
+        "Top: the consensus; each marker is judged against the dotted lines of its own date. "
         f"Below: Mūla's oscillator (shaded ±{CLAIM_SIGMA:g} = no claim) and Swayam's average "
-        "signal. Negative = stretched down.",
+        "signal. Below zero = stretched down.",
         icon="layers", accent="cyan",
     )
     if cs.empty or len(cs) < 10:
         render_empty_state(
-            "Building consensus history",
-            "Each reading is scaled by its own history, which needs a few weeks of overlap "
-            "before the scale is trusted.",
+            "Not enough shared history yet",
+            f"Each reading is scaled by its own past, which takes {MIN_SCALE_OBS} sessions that both "
+            "engines read, and the chart ten more.",
             eyebrow="Convergence",
         )
     else:
@@ -304,17 +326,13 @@ def render_convergence_tab(ts_filtered=None, horizon: int = 10):   # noqa: ARG00
     )
     cview = cdf[cdf.index >= first] if first is not None else cdf
     _render_lean_scatter(cview if len(cview) else cdf)
-    render_note("Agreement between the engines is described here, not graded: neither engine's "
-                "lean has a measured edge on its own (System page), and their agreement is not "
-                "an input to the verdict beyond Swayam's row in the evidence, which is toned "
-                "only by whether claims with and against Swayam have differed.")
 
     # ── 4 · Where they disagreed ──────────────────────────────────────────
     render_section_header(
         "Divergences",
         "Sessions where the engines pointed opposite ways, or one read strongly while the other "
-        "did not. A description: claims made after a divergence have not done worse than the "
-        "rest, so the Overview does not count them as a risk.",
+        "did not. Claims made after one have not done worse than the rest (all targets, "
+        "December 2026), so Overview does not count them as a risk.",
         icon="alert-triangle", accent="amber",
     )
     _render_divergences(DIV_LOOKBACK)

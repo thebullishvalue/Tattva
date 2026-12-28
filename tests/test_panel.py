@@ -67,7 +67,7 @@ def test_truncation_holds_on_a_ragged_panel():
 def test_dead_target_is_refused(registered):  # noqa: F811
     df = _frame()
     df.loc[df.index[-400]:, TARGET] = float(df[TARGET].iloc[-400])
-    with pytest.raises(PrepError, match="not live"):
+    with pytest.raises(PrepError, match="stopped updating"):
         prepare(df, TARGET)
 
 

@@ -332,6 +332,18 @@ def default_chart_context(units: str = "", windowed: bool = True) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def panel_context(text: str) -> str:
+    """The context line of a panel that is neither windowed nor the full history (today's weights, the last
+    ten samples): the instrument and ``text``."""
+    return " · ".join(p for p in (str(st.session_state.get("active_target", "") or "").upper(), text) if p)
+
+
+#: What an IC is, wherever one is shown.
+IC_HELP = ("How well the lean ranked the moves that followed (a rank correlation, IC): 0 = not at all, "
+           "+1 = perfectly, below 0 = the wrong way round. Windows do not overlap. The ± is one standard "
+           "error, how much of the figure can be chance: under two of them it is within noise.")
+
+
 def render_chart_panel(
     fig,
     key: str,
@@ -417,8 +429,8 @@ def render_window_control(key: str = "window") -> None:
 
     picked = st.segmented_control(
         "Window", options, key=wkey, label_visibility="collapsed", on_change=_sync,
-        help="Chart window. Applies to every plot on this page; the engines "
-             "always fit on the full history.",
+        help="How far back the page shows, here and in every panel whose heading names the "
+             "window. The engines always use the full history.",
     )
     if picked != choice:            # the chosen segment clicked off, or a stale state: show the choice
         del st.session_state[wkey]
@@ -1219,17 +1231,17 @@ def build_hero_verdict(
                       f"; price did all of the closing (price share {ps:.0f}%).")
                    )
     if rev is None:
-        _add("reversion", 0.5, "no ECM read",
+        _add("reversion", 0.5, "not read yet",
              "The error-correction layer has not accumulated enough history to read." + clo_txt,
              tone="neutral")
     else:
         bucket = "with" if rev >= 0.8 else "against" if rev < 0.55 else None
         bits = []
         if kappa is not None:
-            bits.append(f"price-side response {kappa:+.4f}/d"
-                        + (f" (half-life {hl:.0f}d)" if hl is not None and hl < 2000 else ""))
+            bits.append(f"Price closes {kappa:+.4f} of the gap per session"
+                        + (f" (half of it in {hl:.0f})" if hl is not None and hl < 2000 else ""))
         bits.append(f"P(price-side reversion) {rev:.0%}")
-        bits.append(f"valuation-led forecasts carry {w_led:.0%} of predictive weight")
+        bits.append(f"forecasts that use the gap carry {w_led:.0%} of the weight")
         bar, tone, sent = _measured("reversion", bucket, "P ≥ 80% vs < 55%")
         _add("reversion", bar, f"P(reverts) {rev:.0%}",
              "; ".join(bits) + "." + clo_txt + " " + sent, tone=tone)
@@ -1238,16 +1250,16 @@ def build_hero_verdict(
     xs = _f(mula, "xs_consistency")
     if xs is None:
         _add("cross_section", 0.5, "no cross-section read",
-             "No leave-one-block-out consistency is available for this session.", tone="neutral")
+             "The refits without each asset-class block are missing for this session.", tone="neutral")
     else:
         bucket = "with" if xs >= 0.75 else "against" if xs < 0.5 else None
-        bar, tone, sent = _measured("cross_section", bucket, "consistency ≥ 0.75 vs < 0.5")
+        bar, tone, sent = _measured("cross_section", bucket, "agreement ≥ 0.75 vs < 0.5")
         _add("cross_section", bar,
              ("nothing to confirm" if dir_ == 0 else
               "blocks agree" if xs >= 0.75 else
               "blocks split" if xs >= 0.5 else "blocks disagree"),
-             f"With each asset-class block left out in turn, the refits agree on the "
-             f"gap's sign: consistency {xs:.2f}. " + sent, tone=tone)
+             f"How far refits without each asset-class block agree on the gap's sign, over recent "
+             f"sessions: {xs:.2f} (1 = all, 0 = evenly split). " + sent, tone=tone)
 
     # ── 4. Do the instrument's own internals lean the same way? ─────────
     if swayam_breadth:
@@ -1256,7 +1268,7 @@ def build_hero_verdict(
         net = (os_ - ob_) / 100.0
         aligned = net * dir_ if dir_ else abs(net)
         bucket = ("with" if aligned > 0.1 else "against" if aligned < -0.1 else None) if dir_ else None
-        bar, tone, sent = _measured("convergence", bucket, "aligned > +10 pts vs < −10 pts")
+        bar, tone, sent = _measured("convergence", bucket, "aligned > +10 points vs < −10 points")
         when = swayam_breadth.get("asof")
         when_txt = f" on {pd.Timestamp(when):%d %b %Y}" if when is not None and pd.notna(when) else ""
         _add("convergence", bar,
@@ -1278,10 +1290,13 @@ def build_hero_verdict(
         label = "nothing to grade"
     else:
         label = "no record"
-    _add("edge", _gate(t_cls, -_LICENCE_T, _LICENCE_T) if t_cls is not None else 0.25, label,
+    _add("edge", _gate(t_cls, -_LICENCE_T, _LICENCE_T) if t_cls is not None else 0.5, label,
          record_sentence(side_rec if dir_ else class_record,
                          f"{call_word + ' ' if dir_ else ''}claims in {cls_word}")
-         + " " + record_sentence(own, "on this target they"))
+         + " " + record_sentence(own, "on this target they"),
+         # Coloured by the rule the foot states: two standard errors, either way.
+         tone=("neutral" if t_cls is None or not dir_ else
+               "supports" if t_cls >= _EVIDENCE_T else "against" if t_cls <= -_EVIDENCE_T else "neutral"))
 
     # ── 6. Did it pay the last times this state occurred? ───────────────
     # Every base rate is read against the target's own drift over the same
@@ -1301,7 +1316,7 @@ def build_hero_verdict(
                              _f(precedent_skill, "hit"))
     skilled = sk_t is not None and sk_t >= _EVIDENCE_T and sk_n >= 20
     if precedent and usable and p_n >= min_precedent_n and p_pos is not None:
-        base_txt = (f"{p_pos:.0f}% of the closest analogs rose over the next {p_h}d"
+        base_txt = (f"{p_pos:.0f}% of the closest analogs rose over the next {p_h} sessions"
                     + (f", against {p_base:.0f}% of every {p_h}-session window on this target"
                        if p_base is not None else "")
                     + f" (≈{p_n:.0f} effective episodes; median "
@@ -1327,8 +1342,7 @@ def build_hero_verdict(
     else:
         why = str((precedent or {}).get("note") or "").strip()
         _add("precedent", 0.5, "no usable precedent",
-             (why + " " if why else "")
-             + f"≈{p_n:.0f} effective analogs (need {min_precedent_n}) — too few to read as a base rate.",
+             why if why else f"The matches are worth ≈{p_n:.0f} equally close ones, and {min_precedent_n:.0f} are needed.",
              tone="neutral")
 
     # ── The word ────────────────────────────────────────────────────────
@@ -1368,7 +1382,7 @@ def build_hero_verdict(
                         " (no live record is kept here)."))
         elif side_rec and int(side_rec.get("n_claims", 0) or 0):
             limit = (record_sentence(side_rec, f"{call_word} claims in {cls_word}")
-                     + f" A call needs t ≥ {_LICENCE_T:.1f} (the smaller of the pooled and date-clustered t), "
+                     + f" A call needs t ≥ {_LICENCE_T:.1f} (the smaller of its two t's, on System), "
                        f"a hit rate above that base, and the live record's confirmation.")
         else:
             limit = f"There is no graded record of {call_word} claims in {cls_word}, so no call is issued."
@@ -1510,9 +1524,9 @@ def render_hero_card(verdict: dict) -> None:
   <div class="hero-limit">{html_mod.escape(verdict["limit"])}</div>
   <div class="hero-gates">{rows}</div>
   {flags}
-  <div class="hero-foot">The read is where price sits against fair value, not a forecast. Each \
-reading is coloured only by its own measured record on this target: green or red when claims made \
-with it differed by {_EVIDENCE_T:.0f} standard errors, amber otherwise.</div>
+  <div class="hero-foot">The read is where price sits against fair value, not a forecast. A bar \
+is green or red only where its record is {_EVIDENCE_T:.0f} standard errors from making no difference, amber \
+otherwise; mispricing is a size, not a record, and stays grey.</div>
 </div>
 """,
         unsafe_allow_html=True,
@@ -1536,9 +1550,9 @@ def edge_summary_text(edge: dict | None, what: str) -> str:
         return f"Not enough scored history to grade {what} yet."
     se = edge.get("se")
     pos, nb = edge_periods(edge)
-    return (f"{what[0].upper() + what[1:]}: non-overlapping {edge.get('horizon', '?')}-day IC "
+    return (f"{what[0].upper() + what[1:]}: IC "
             f"{edge['ic']:+.3f}" + (f" ± {se:.3f}" if se is not None and np.isfinite(se) else "")
-            + f" over {int(edge.get('n', 0) or 0)} calls"
+            + f" over {int(edge.get('n', 0) or 0)} windows of {edge.get('horizon', '?')} sessions"
             + (f"; {pos} of {nb} periods positive." if nb else "."))
 
 
@@ -1567,9 +1581,9 @@ def render_edge_panel(edge: dict | None, key: str, *, what: str, show_chart: boo
     if ic is None or not np.isfinite(ic):
         render_empty_state(
             "Not yet graded",
-            f"{what[0].upper() + what[1:]} has too little scored history for a "
-            f"non-overlapping walk-forward read.",
-            eyebrow="Edge",
+            f"{what[0].upper() + what[1:]} needs more finished {(edge or {}).get('horizon', 10)}-session windows "
+            "before it can be graded.",
+            eyebrow="Walk-forward edge",
         )
         return
     se = edge.get("se")
@@ -1582,17 +1596,15 @@ def render_edge_panel(edge: dict | None, key: str, *, what: str, show_chart: boo
     tone = EDGE_TONE.get(tier, "neutral")
     render_kpi_strip([
         {"label": "Walk-Forward IC", "value": f"{ic:+.3f}",
-         "subtext": f"{chip} · ± {se:.3f} (1 SE)" if se is not None and np.isfinite(se) else chip,
+         "subtext": f"{chip.capitalize()} · ± {se:.3f}" if se is not None and np.isfinite(se) else chip.capitalize(),
          "color_class": tone,
-         "tooltip": ("Rank correlation of the lean with the forward return over the "
-                     "horizon, scored on non-overlapping windows. 0 = no skill; the SE "
-                     "says how much of the number is sampling noise.")},
+         "tooltip": IC_HELP},
         {"label": "Positive Periods", "value": f"{pos}/{n_scored}" if n_scored else "—",
-         "subtext": "Durability across regimes — one good period is not an edge.",
+         "subtext": "stretches of history with an IC above zero",
          # A handful of periods is a description, not a test: no colour of its own.
          "color_class": "neutral"},
-        {"label": "Calls Scored", "value": f"{int(edge.get('n', 0) or 0)}",
-         "subtext": f"one per {edge.get('horizon', '?')} sessions, none overlapping",
+        {"label": "Windows Scored", "value": f"{int(edge.get('n', 0) or 0)}",
+         "subtext": f"{edge.get('horizon', '?')} sessions each, none overlapping",
          "color_class": "neutral"},
     ], max_cols=3, key=f"edge-{key}")
     if show_chart and blocks:
@@ -2069,10 +2081,10 @@ def provisional_note(fvo_ts) -> str:
             sc = float(_pd.to_numeric(fvo_ts["NScheduled"], errors="coerce").iloc[-1])
             if _np.isfinite(av) and _np.isfinite(sc) and sc > 0:
                 return (f"Latest session is still forming — {int(av)} of {int(sc)} "
-                        f"scheduled instruments have printed. Its reading will move "
-                        f"until the session settles; earlier dates are final.")
+                        f"instruments due have a price. Its reading will move until "
+                        f"the session settles; earlier sessions have settled.")
         return ("Latest session is still forming. Its reading will move until the "
-                "session settles; earlier dates are final.")
+                "session settles; earlier sessions have settled.")
     except (IndexError, KeyError, TypeError, ValueError):
         return ""
 

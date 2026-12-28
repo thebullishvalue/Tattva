@@ -6,7 +6,7 @@
 
 Cross-Asset Fair Value · Self-Referential Breadth · A Graded Record
 
-[![Version](https://img.shields.io/badge/version-3.21.3-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
+[![Version](https://img.shields.io/badge/version-3.22.0-2B5FD9)](CHANGELOG.md) [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](requirements.txt) [![Streamlit](https://img.shields.io/badge/streamlit-1.52.2-FF4B4B)](requirements.txt) [![License](https://img.shields.io/badge/license-proprietary-6B7280)](LICENSE) [![Pragyam Family](https://img.shields.io/badge/pragyam-family-0F1217)](#the-pragyam-family)
 
 </div>
 
@@ -35,7 +35,7 @@ It runs on free **yfinance** data. No API keys, no secrets, no database.
 | Part | Question | How |
 |---|---|---|
 | **Mūla** | *Where should this be trading, given the state of the world?* | A recursive dynamic cointegrating regression of log price on the integrated factors of ~190 macro instruments and on named asset-class blocks, with time-varying coefficients. Publishes a fair-value level, the gap to it, and the gap in units of its one-session predictive spread (the oscillator). An error-correction layer asks whether *price* closes the gap or fair value moves to price. |
-| **Swayam** | *What does the target's own price say?* | Fifteen causal views of the target's own OHLCV (timescale × macro-anchored or price-only × mechanism), each weighted by its own realised skill. Published as net breadth: views reading it oversold minus views reading it overbought. |
+| **Swayam** | *What does the target's own price say?* | Up to fifteen causal views of the target's own OHLCV (timescale × macro-anchored or price-only × mechanism), each weighted by its own realised skill, moved halfway back to equal. Published as net breadth: views reading it oversold minus views reading it overbought. |
 | **Convergence** | *Do the two lean the same way?* | The two leans joined by date: how often they agree in sign — beside a stand-in that replaces Swayam with the sign of the last five sessions' return, which agrees about as often — their consensus on a common scale, and the sessions on which they part company. Described, not graded. |
 | **Precedent** | *What followed states like today's?* | Mahalanobis analog matching over the system's own state under a Theiler exclusion window — a base rate across 1/3/5/10/20/60 sessions, printed against the target's own drift over the same history, with the matcher's walk-forward skill graded against that drift. It has not beaten drift on any catalogue target at 10 sessions, so it is context, not a forecast. |
 | **Universe** | *Where does everything stand?* | Every target's Read at the last close, cheapest first, with what changed since the close before. It opens without a run. |

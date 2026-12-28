@@ -85,17 +85,16 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                 ds = latest_date.strftime("%d %b %Y")
                 if behind >= STALENESS_DAYS:
                     _notice(
-                        "warning", "Latest data unavailable",
-                        (f"Newest data is {ds} — {behind} trading days behind. The price source "
-                         f"(yfinance) hasn't published more recent data, so every signal below "
-                         f"reflects {ds}, not today. Use Refresh data in the rail once the "
-                         f"source updates."),
+                        "warning", "The newest sessions are missing",
+                        (f"The newest price is from {ds}, {behind} trading days behind. Yahoo Finance has "
+                         f"not posted a later one, so everything below is as of {ds}, not today. Try "
+                         f"Refresh data in the rail later."),
                     )
                 elif behind >= 1:
                     _notice(
                         "info", "Data freshness",
-                        f"Signals are as of {ds} ({behind} trading day"
-                        f"{'s' if behind > 1 else ''} behind — today's bar may not be published yet).",
+                        f"Everything below is as of {ds}, {behind} trading day"
+                        f"{'s' if behind > 1 else ''} behind. The newest price may not be posted yet.",
                     )
 
                 # Predictors refilled from a cached snapshot (data.fetcher's
@@ -112,38 +111,34 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         # reindexed onto this run's calendar and ffilled, so it is
                         # a DIFFERENT SERIES from a live pull, not a staler one —
                         # and every published date can move with it.
-                        "warning", "Predictors carried from snapshot — history differs",
-                        f"{_n(len(_sb_items), 'predictor was', 'predictors were')} rate-limited this fetch and refilled "
-                        f"from a prior cached snapshot: {_sb_preview}{_sb_more}. A rebuilt column "
-                        f"is not merely staler than a live one — it is a different series, so "
-                        f"this run's published history may differ from a run that fetched "
-                        f"cleanly. Compare the panel fingerprint before treating past values as "
-                        f"final; refresh once the source is healthy for an authoritative record.",
+                        "warning", "Some inputs come from an older copy",
+                        f"{_n(len(_sb_items), 'input was', 'inputs were')} not returned this time and filled "
+                        f"from an earlier copy: {_sb_preview}{_sb_more}. Past values shown here can "
+                        f"differ a little from a run that had every input. Refresh data in the rail "
+                        f"in a few minutes replaces them.",
                     )
 
                 # The archive (data/store.py): what it supplied this fetch.
                 _arch = (df.attrs or {}).get("archive") or {}
                 if (df.attrs or {}).get("source") == "archive":
                     _notice(
-                        "warning", "Live pull failed — serving the archive",
-                        f"The price source returned nothing this fetch, so the panel is the archive's "
-                        f"settled sessions only, through {_day(_arch['through']) if _arch.get('through') else 'its last save'}. "
-                        f"The newest session is missing until a live pull succeeds; use Refresh data "
-                        f"in the rail once the source recovers.",
+                        "warning", "Showing the kept prices only",
+                        f"Yahoo Finance returned nothing this time, so these are the settled sessions Tattva "
+                        f"keeps itself, through {_day(_arch['through']) if _arch.get('through') else 'its last save'}. "
+                        f"The newest session is missing; try Refresh data in the rail in a few minutes.",
                     )
                 _carried = _arch.get("carried") or {}
                 if _carried:
                     _c_items = sorted(_carried.items(), key=lambda kv: kv[1])
-                    _c_preview = ", ".join(f"{k} (last print {_day(v)})" for k, v in _c_items[:5])
+                    _c_preview = ", ".join(f"{k} (last price {_day(v)})" for k, v in _c_items[:5])
                     _c_more = f" +{len(_c_items) - 5} more" if len(_c_items) > 5 else ""
                     _one = len(_c_items) == 1
                     _notice(
-                        "info", "Predictors carried from the archive",
-                        f"{_n(len(_c_items), 'predictor was', 'predictors were')} missing from this pull "
-                        f"and {'is' if _one else 'are'} carried from the archive: {_c_preview}{_c_more}. "
-                        f"{'Its' if _one else 'Their'} history is the stored prints, unchanged; only the "
-                        f"sessions since the last print are carried forward, and the next pull that "
-                        f"returns {'it' if _one else 'them'} fills those in.",
+                        "info", "Some inputs come from the kept prices",
+                        f"{_n(len(_c_items), 'input was', 'inputs were')} not returned this time "
+                        f"and {'comes' if _one else 'come'} from the prices Tattva keeps: {_c_preview}{_c_more}. "
+                        f"{'Its' if _one else 'Their'} history is unchanged; the sessions since "
+                        f"repeat the last price until the source returns {'it' if _one else 'them'}.",
                     )
                 _rev = _arch.get("revisions") or {}
                 if _rev:
@@ -151,20 +146,19 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                     _r_preview = ", ".join(f"{k} ({n:,})" for k, n in _r_items[:5])
                     _r_more = f" +{len(_r_items) - 5} more" if len(_r_items) > 5 else ""
                     _notice(
-                        "info", "The source revised stored prints",
-                        f"{_n(sum(_rev.values()), 'settled print now reads', 'settled prints now read')} "
+                        "info", "The source revised past prices",
+                        f"{_n(sum(_rev.values()), 'settled price now reads', 'settled prices now read')} "
                         f"differently at the source, more than {REVISION_SESSIONS} sessions after they settled: "
-                        f"{_r_preview}{_r_more}. The newest values are used; the archive keeps the earlier "
-                        f"ones beside them, so every kept Read can still be replayed on what it read.",
+                        f"{_r_preview}{_r_more}. The newest values are used, and the earlier "
+                        f"ones are kept beside them.",
                     )
                 _resc = _arch.get("rescaled") or {}
                 if _resc:
                     _notice(
                         "info", "The source rescaled a series",
                         f"The source now prints {', '.join(f'{k} (x{v:.4g})' for k, v in sorted(_resc.items()))} "
-                        f"on a new scale over its whole history (a split or a unit change). Its full history "
-                        f"was read again, so the series runs on one scale with no false jump; the archive "
-                        f"keeps the earlier values beside the new ones.",
+                        f"on a new scale over its whole history (a split or a unit change). All of it was "
+                        f"read again, so there is no false jump.",
                     )
 
                 # Source errors (data.fetcher.screen_glitches): a print that
@@ -176,12 +170,12 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                 if _set:
                     _notice(
                         "info", "Source errors set aside",
-                        f"{_n(len(_set), 'print', 'prints')} jumped and snapped straight back the next session, "
+                        f"{_n(len(_set), 'price', 'prices')} jumped and snapped straight back the next session, "
                         f"which a market does not do and a bad print does: "
                         f"{', '.join(f'{c} ({_day(d)})' for c, d in _set[:5])}"
                         f"{f' +{len(_set) - 5} more' if len(_set) > 5 else ''}. "
-                        f"{'It is' if len(_set) == 1 else 'They are'} treated as no print (the previous one is "
-                        f"carried); the source's value stays in the archive.",
+                        f"{'It is' if len(_set) == 1 else 'They are'} left out, and the price before is "
+                        f"used instead.",
                     )
                 # Closes rebuilt from hourly bars (data.hourly) where the source
                 # never posted the session's daily bar.
@@ -192,20 +186,20 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                             _hr[d] = _hr.get(d, 0) + 1
                 if _hr:
                     _notice(
-                        "info", "Closes rebuilt from hourly bars",
-                        f"The source posted no daily bar for "
+                        "info", "Closes taken from hourly prices",
+                        f"Yahoo Finance posted no daily price for "
                         f"{', '.join(f'{n} inputs on {_day(d)}' for d, n in sorted(_hr.items()))}; their closes "
-                        f"were taken from its hourly bars, which match its daily closes to a median 0.02% (at "
-                        f"most about 1%). A daily bar posted later replaces them.",
+                        f"were taken from its hourly prices, which are typically within 0.02% of the daily close "
+                        f"and at most about 1% away. A daily price posted later replaces them.",
                     )
                 _unc = _gl.get("unconfirmed") or []
                 if _unc:
                     _notice(
-                        "warning", "A newest print looks out of line",
+                        "warning", "A newest price looks out of line",
                         f"{', '.join(f'{c} ({_day(d)})' for c, d in _unc[:5])} moved more than "
                         f"{int(2 * GLITCH_SIGMAS)} times {'its' if len(_unc) == 1 else 'their'} usual daily move on "
-                        f"the newest session, alone. It is used as printed; if the next session snaps it back, "
-                        f"it will be set aside as a source error. Read anything leaning on it with care.",
+                        f"the newest session, alone. It is used as it stands; if the next session undoes it, "
+                        f"it will be left out as a source error.",
                     )
 
                 # Session completeness (exchange-aware): of the inputs whose market
@@ -230,11 +224,11 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         # carried forward — that is not a data problem.
                         if fresh_frac < SESSION_FRESH_FLOOR and _panel_last.date() < today:
                             _notice(
-                                "warning", "Partial latest session",
+                                "warning", "The newest session is incomplete",
                                 (f"Only {fresh_frac:.0%} of the markets open on "
-                                 f"{_panel_last:%d %b %Y} have posted — the rest are forward-filled "
-                                 f"from the prior session, so the inputs behind the latest reading "
-                                 f"are stale. Treat it as provisional; refresh once those markets post."),
+                                 f"{_panel_last:%d %b %Y} have a price for it, and the rest repeat the "
+                                 f"session before. The latest reading can still move; use Refresh data in "
+                                 f"the rail later."),
                             )
 
                 # The target's own last genuine print. Its column is forward-filled
@@ -253,18 +247,16 @@ def freshness(df: pd.DataFrame, target: str, today: date | None = None) -> tuple
                         if t_behind >= 1:
                             if is_session(_tgt_ticker, today) and t_behind == 1:
                                 _notice(
-                                    "info", f"{target} price not yet updated",
-                                    (f"Today's bar is carried forward from {t_last:%d %b %Y} — the "
-                                     f"market is open but the last fetch did not return a new price "
-                                     f"for it. Refresh data in the rail to pull the latest."),
+                                    "info", f"{target} has no price for today yet",
+                                    (f"Its market is open, but the source returned no new price, so today "
+                                     f"repeats {t_last:%d %b %Y}. Refresh data in the rail asks again."),
                                 )
                             else:
                                 _notice(
-                                    "warning", f"{target} data is lagging",
-                                    (f"This target last updated {t_last:%d %b %Y} ({t_behind} trading "
-                                     f"day{'s' if t_behind > 1 else ''} behind the macro universe) — "
-                                     f"later rows carry that value forward, so its latest reading may "
-                                     f"be stale."),
+                                    "warning", f"{target} is behind the other markets",
+                                    (f"Its last price is from {t_last:%d %b %Y}, {t_behind} trading "
+                                     f"day{'s' if t_behind > 1 else ''} behind. Later sessions repeat "
+                                     f"that price, so its latest reading may be old."),
                                 )
         except Exception as _fe:                      # noqa: BLE001 - never break a run to report
             console.warning(f"Freshness check skipped: {type(_fe).__name__}: {_fe}")

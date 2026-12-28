@@ -206,12 +206,12 @@ _ENGINES = (
      (("Compared with", "≈ 200 market instruments"),
       ("Reads", "Cheap · fair · rich"),
       ("Checks", "Does price close the gap?"))),
-    ("Swayam", "The confirmation · its own price",
-     "Reads the target's own price through fifteen different views — short and long, price "
-     "alone and price in its macro setting — and weights each by how well it has actually "
-     "done. It says whether the target looks stretched down or up on its own terms, "
-     "independently of the valuation.",
-     (("Views", "15, weighted by their record"),
+    ("Swayam", "The second reading · its own price",
+     "Reads the target's own price through up to fifteen different views — short and long, "
+     "price alone and price beside the markets that drive it — and gives more weight to those "
+     "that have done better. It says whether the target looks stretched down or up on its own "
+     "terms, without looking at the valuation.",
+     (("Views", "Up to 15, weighted by record"),
       ("Spans", "Days to months"),
       ("Reads", "Oversold against overbought"))),
     ("Convergence", "The agreement · side by side",
@@ -226,12 +226,11 @@ _ENGINES = (
 _OUTPUTS = (
     ("A valuation", "Cheap, fair or rich against the rest of the market, with the six readings "
                     "behind it shown one by one, never blended into a single score."),
-    ("The call's track record", "Every past cheap-or-rich call, graded the way it would have been "
-                                "traded. Tattva prints BUY or SELL only where that record "
-                                "supports one."),
-    ("A historical base rate", "What happened next in the most similar past situations, matched "
-                               "on the engines' own readings rather than on a model fitted to "
-                               "returns."),
+    ("The call's track record", "Every past cheap or rich reading, graded the way it would have "
+                                "been traded. Tattva prints BUY or SELL only where the record of "
+                                "its asset class supports one."),
+    ("A historical base rate", "What happened next in the most similar past situations, beside "
+                               "what the target's own trend would have given."),
     ("The full record", "Every series behind the reading, joined by date, ready to explore or "
                         "export."),
 )
@@ -251,7 +250,7 @@ def _render_landing_page() -> None:
         f"""<div class="lede">
   <div class="lede-claim">One engine values the instrument against the world, a second
     reads its own price from a bank of views, and Tattva says where it stands — cheap, fair
-    or rich — and issues a call only where that call's own record supports one.</div>
+    or rich — and issues a call only where the record of such calls supports one.</div>
   <div class="lede-cta"><strong>Run Analysis</strong> in the rail, or open {_quick}{_all}</div>
 </div>""",
         unsafe_allow_html=True,
@@ -279,8 +278,8 @@ def _render_landing_page() -> None:
              "subtext": "Each runs on free market data with settings suited to its asset "
                         "class; nothing to configure"},
             {"label": "Daily History", "value": f"Since {EPOCH[:4]}",
-             "subtext": "Every value uses only what was known on its own date, so a later run "
-                        "adds to the record without rewriting it"},
+             "subtext": "Every value uses only what was known on its own date, so a later "
+                        "session does not rewrite an earlier one"},
         ],
         max_cols=3,
         key="landing-coverage",
@@ -383,7 +382,7 @@ def _render_appearance_body() -> None:
     _mode = st.segmented_control(
         "Appearance", list(APPEARANCES), key="theme_mode",
         on_change=one_stays("theme_mode", theme_choice()), label_visibility="collapsed",
-        help="Slate — dark, for working. Paper — light, for reading and print.",
+        help="Paper is light and Slate is dark. The choice stays with this browser.",
     )
     # Mirror the widget into the DURABLE key, and rerun so the stylesheet at
     # the top of main() is re-injected with the new value. Without the rerun
@@ -575,13 +574,14 @@ def _hidden_pages(render, universe=None, title: str = "Start", failed: str = "")
                    for i, (_, title, icon, path) in enumerate(PAGES)], position="hidden").run()
 
 
-def _analysis_failed(reason: str, target: str) -> None:
+def _analysis_failed(target: str) -> None:
     """The page a failed analysis leaves: what failed, and a way on. The rail stays live."""
     def page() -> None:
         render_warning_box(
             title=f"{target} could not be analysed",
-            content=(f"{reason[:300]}. The data is kept, and every other target can still "
-                     "be opened from the rail. Refresh data there fetches the prices again."))
+            content=("The analysis stopped on an error, so there is no Read for it. The market data is kept: "
+                     "try again, open another target from the rail, or fetch the prices again with "
+                     "Refresh data there. What went wrong is in the app's log."))
         if st.button("Try again", key="retry_run"):
             st.session_state.pop("_failed_run", None)
             st.rerun()
@@ -667,7 +667,8 @@ def main():
         if st.session_state["target_category"] not in _categories:
             st.session_state["target_category"] = prev_cat
 
-        sel_cat = st.selectbox("Asset Class", _categories, key="target_category")
+        sel_cat = st.selectbox("Asset Class", _categories, key="target_category",
+                               help="Narrows the list below. The two stock classes take any listed symbol instead.")
 
         if sel_cat in FREEFORM_STOCK_CATEGORIES:
             # India Stocks / US Stocks: no constituent basket to browse — enter
@@ -678,10 +679,13 @@ def main():
             _raw_symbol = st.text_input(
                 "Symbol", key=f"stock_symbol_{_market}",
                 placeholder="RELIANCE" if _market == "india" else "AAPL",
+                help=("The symbol as the exchange lists it. NSE is tried first, then BSE; add .NS or .BO to "
+                      "choose one." if _market == "india" else
+                      "The symbol as the US exchange lists it, such as AAPL or BRK.B."),
             )
             selected_commodity = None
             if _raw_symbol and _raw_symbol.strip():
-                with st.spinner("Resolving symbol…"):
+                with st.spinner("Looking up the symbol…"):
                     _ticker, _exch_or_err = resolve_stock_symbol(_raw_symbol, _market)
                 if _ticker is None:
                     usage.event("source", "skipped", "symbol", once=True, why="not found or not reachable")
@@ -694,7 +698,7 @@ def main():
                     _dyn[selected_commodity] = {"ticker": _ticker, "market": _market}
                     render_control_hint(f"{_raw_symbol.strip().upper()} → {_ticker} · {_exch_or_err}")
             else:
-                render_control_hint(".NS then .BO" if _market == "india" else "US listing")
+                render_control_hint("NSE first, then BSE" if _market == "india" else "Listed in the US")
         else:
             cat_targets = TARGET_CATEGORIES.get(sel_cat, all_names)
 
@@ -704,7 +708,9 @@ def main():
                     prev_commodity if prev_commodity in cat_targets else cat_targets[0]
                 )
             selected_commodity = st.selectbox("Target", cat_targets, key="target_select",
-                                              on_change=_picked_target)
+                                              on_change=_picked_target,
+                                              help="What Tattva values. Changing it after a run keeps the market data "
+                                                   "and only runs the engines again.")
         df = None
         # A link, a reload or Back asked for this target: run it without a click.
         _open_now = bool(st.session_state.pop("_open_now", False))
@@ -722,7 +728,7 @@ def main():
             _run_click = st.button("Run Analysis", type="primary", width="stretch")
             if _run_click or _open_now:
                 progress_bar(progress_container, 3, "Fetching Market Data",
-                             "yfinance · global macro universe · daily history · usually under a minute")
+                             "Daily prices of about 200 instruments · usually under a minute")
                 _t0 = time.perf_counter()
                 df, error = fetch_commodity_dataset(*fetch_window())
                 _panel_event(df, error, _t0, by="run" if _run_click else "link")
@@ -732,12 +738,11 @@ def main():
                     progress_container.empty()
                     st.session_state["_landing_notice"] = (
                         "Market data could not be fetched",
-                        f"{str(error or 'The source returned nothing.')} "
-                        "This is usually the source limiting requests for a few minutes. "
-                        "Run Analysis tries again.")
+                        "Yahoo Finance returned nothing usable, so no target was analysed. It usually means "
+                        "it is limiting requests for a few minutes. Wait a little, then press Run Analysis.")
                     st.rerun()
                 progress_bar(progress_container, 15, "Market Data Loaded",
-                             f"{df.shape[1]} series × {df.shape[0]} rows · preparing analysis…")
+                             f"{df.shape[1] - 1} instruments over {df.shape[0]:,} sessions")
                 _clear_results()
                 st.session_state["data"] = df
                 st.session_state["active_target"] = selected_commodity
@@ -779,12 +784,9 @@ def main():
                 render_warning_box(title=_said[0], content=_said[1])
             if expired:
                 render_warning_box(
-                    title="Session data expired",
-                    content=("This session had a completed run, but its fetched data is no "
-                             "longer in memory — the server dropped it, which happens on "
-                             "hosted deployments when memory is reclaimed. Nothing is lost "
-                             "except the cached frames. Run the analysis again to rebuild "
-                             "them."),
+                    title="This run is no longer in memory",
+                    content=("The server freed the memory its data was held in, so its pages cannot be "
+                             "drawn. Press Run Analysis to fetch it again."),
                 )
 
         def _cold_start() -> None:
@@ -813,12 +815,12 @@ def main():
             # the selectboxes above them.
             _do_refresh = st.button(
                 "Refresh data", type="secondary", width="stretch",
-                help="Fetch the live universe now (bypassing the one-hour cache), then "
-                     "recompute. Use when the data is stale or partial.")
+                help="Fetches every price again now, instead of reusing those from the last hour, and "
+                     "runs the analysis again. Use it when prices are old or missing.")
             _do_restart = st.button(
                 "Start over", type="secondary", width="stretch",
-                help="Clear this session's results and return to the start screen. "
-                     "Data fetched within the last hour is reused on the next run.")
+                help="Clears this session's results and returns to the start page. Prices from the "
+                     "last hour are reused by the next run.")
             if _do_restart:
                 usage.event("session", "reset", by="Start over")
                 _clear_results()
@@ -831,26 +833,25 @@ def main():
             # stale-snapshot pull is said out loud on the next render rather than
             # leaving the user believing they refreshed.
             if _do_refresh:
-                progress_bar(progress_container, 3, "Re-fetching Live Market Data",
-                             "yfinance · full universe · bypassing cache · ~30–60s")
+                progress_bar(progress_container, 3, "Fetching Market Data Again",
+                             "Daily prices of about 200 instruments · usually under a minute")
                 _t0 = time.perf_counter()
                 _rdf, _rerr = fetch_commodity_dataset(*fetch_window(), force=True)
                 _panel_event(_rdf, _rerr, _t0, by="refresh")
                 _src = ((_rdf.attrs or {}).get("source") if _rdf is not None else None)
                 if _rdf is not None and _src != "stale-snapshot":
-                    progress_bar(progress_container, 15, "Live Data Refreshed",
-                                 f"{_rdf.shape[1]} series × {_rdf.shape[0]} rows · recomputing…")
+                    progress_bar(progress_container, 15, "Market Data Loaded",
+                                 f"{_rdf.shape[1] - 1} instruments over {_rdf.shape[0]:,} sessions")
                     st.session_state["data"] = _rdf
                     st.session_state["_force_ohlcv"] = True
                 else:
                     progress_container.empty()
                     _last = pd.to_datetime(df["DATE"], errors="coerce").max() if "DATE" in df.columns else None
                     st.session_state["_pending_notices"] = [{
-                        "kind": "warning", "title": "Refresh failed",
-                        "body": (f"The live pull did not complete ({_rerr or 'the source served a stale snapshot'}). "
-                                 f"Showing last-good data"
-                                 + (f" through {_last:%d %b %Y}" if _last is not None and pd.notna(_last) else "")
-                                 + ". Try again once yfinance recovers."),
+                        "kind": "warning", "title": "The prices were not refreshed",
+                        "body": ("Yahoo Finance did not answer, so these pages still show the prices fetched before"
+                                 + (f", through {_last:%d %b %Y}" if _last is not None and pd.notna(_last) else "")
+                                 + ". Try Refresh data again in a few minutes."),
                     }]
                     if _rdf is not None:
                         st.session_state["data"] = _rdf
@@ -902,10 +903,10 @@ def main():
     data = df  # the tape reads the fetched panel
     if prep.report.get("print_mask") == "inferred":
         _notices.append({
-            "kind": "warning", "title": "Print record inferred",
-            "body": ("This data carried no vendor print record, so which quotes were fresh "
-                     "prints was inferred. The valuation can differ from one built on the vendor "
-                     "record; refresh the data to restore it."),
+            "kind": "warning", "title": "Which prices were new had to be guessed",
+            "body": ("This copy of the data does not say which prices were traded that session and which "
+                     "were carried over, so it was worked out from the prices. The valuation can differ a "
+                     "little; Refresh data in the rail restores the record."),
         })
 
     cache_key = f"{prep.cache_key}|{(df.attrs or {}).get('panel_fingerprint', '')}"
@@ -938,7 +939,7 @@ def main():
         _tkr = ALL_TARGETS.get(active_target)
         target_ohlcv = None
         if _tkr:
-            progress_bar(progress_container, 18, "Fetching Target OHLCV", f"yfinance · {_tkr}")
+            progress_bar(progress_container, 18, f"Fetching {active_target}'s Own Prices", _tkr)
             _start, _end = fetch_window()
             _t0, _served = time.perf_counter(), {}
             target_ohlcv = fetch_ohlcv(
@@ -958,7 +959,7 @@ def main():
         # visitor or by this one before a reload (pipeline.results).
         _rkey = results.key(prep.cache_key, df, target_ohlcv)
         if st.session_state.get("_failed_run", ("",))[0] == _rkey:
-            _analysis_failed(st.session_state["_failed_run"][1], active_target)
+            _analysis_failed(active_target)
             return
         with results.computing(_rkey):
             bundle = results.get(_rkey)
@@ -976,8 +977,8 @@ def main():
                     usage.event("run", "failed", since=_run_t0, target=active_target,
                                 why=f"{type(_run_exc).__name__}: {_run_exc}")
                     progress_container.empty()
-                    st.session_state["_failed_run"] = (_rkey, f"{type(_run_exc).__name__}: {_run_exc}")
-                    _analysis_failed(st.session_state["_failed_run"][1], active_target)
+                    st.session_state["_failed_run"] = (_rkey,)
+                    _analysis_failed(active_target)
                     return
                 bundle = {bk: getattr(result, bk, None) for bk in _BUNDLE_KEYS}
                 bundle["run_key"] = _rkey
@@ -1058,7 +1059,7 @@ def main():
         """
         render_ticker(data)
         _meta = [("Read", f"{verdict['signal']} · {verdict['action']['label']}"),
-                 ("Horizon", f"{FWD_HORIZON}D"), ("As of", _cb_asof)]
+                 ("Horizon", f"{FWD_HORIZON} sessions"), ("As of", _cb_asof)]
         if windowed:
             _meta.insert(1, ("Window", selected_tf))
         render_top_bar(
@@ -1074,7 +1075,8 @@ def main():
             render_fn()
         except Exception as e:                       # noqa: BLE001 - one page, not the app
             usage.broken(name, e)
-            render_warning_box(title=f"{name} could not be drawn", content=str(e))
+            render_warning_box(title=f"{name} could not be drawn", content=("The page stopped on an error, which is in the app's log. The other pages still "
+                                        "work; if this one fails again, use Refresh data in the rail."))
 
     # ─── App shell — one real page per analytical surface (st.navigation).
     # Every page below is a THIN wrapper over the run above: none recompute
@@ -1099,7 +1101,7 @@ def main():
         _ps = float(_ps) if _ps is not None and np.isfinite(_ps) else None
         _val = verdict["valuation"]
         _fvo_v = _val.get("fvo")
-        _pct_txt = ordinal_percentile(_val.get("percentile")).replace(" percentile", " pct")
+        _pct_txt = ordinal_percentile(_val.get("percentile"))
         _pct_txt = f"{_pct_txt} · " if _pct_txt else ""
         _trust = verdict["trust"]
         # The called side of this target's record, as the class record beside it.
@@ -1111,24 +1113,34 @@ def main():
         _has_own = bool(_own.get("n_claims")) and np.isfinite(_own.get("hit", np.nan))
         render_kpi_strip([
             {"label": "Valuation", "value": (_val.get("state") or "—").title() if _fvo_v is not None else "—",
-             "subtext": (f"{_fvo_v:+.2f} · {_pct_txt}{abs(_val['pct']):.1f}% {_val['side']}"
+             "subtext": (f"{_fvo_v:+.2f}σ · {_pct_txt}{abs(_val['pct']):.1f}% {_val['side']}"
                          + (f" · day {_val['run']}" if _val.get("run") else "")
                          if _fvo_v is not None else "no published valuation"),
+             "tooltip": ("How far price sits from fair value: in units of how far it typically lands from it "
+                         "in one session, as a percentile of its past gaps, and in percent. Day counts the "
+                         "sessions this word has held."),
              # A state, not a call: cheap is not "good" until the record says so.
              "color_class": "neutral"},
             {"label": "Class Record",
              "value": f"{_trust['hit']:.1f}%" if _has_rec else "—",
              "subtext": (f"vs {_trust['base']:.1f}% any day · t {_trust['t']:+.2f}"
                          if _has_rec and _trust.get("t") is not None else "no pooled record"),
+             "tooltip": ("How often such claims on every target of this asset class were right, against how "
+                         "often the same direction was right on any day. t is the smaller of the record's "
+                         "two, as on System."),
              "color_class": "accent"},
             {"label": "This Target",
              "value": f"{_own['hit']:.1f}%" if _has_own else "—",
              "subtext": (f"vs {_own['base']:.1f}% any day · {_own['n_claims']:,} {_side_word}claims"
                          if _has_own else "no graded claims yet"),
+             "tooltip": ("The same count for this target alone. It has too few claims to license a call by "
+                         "itself."),
              "color_class": "info"},
             {"label": "Swayam Net Breadth",
-             "value": f"{_os - _ob:+.0f} pts" if _os is not None else "—",
+             "value": f"{_os - _ob:+.0f} points" if _os is not None else "—",
              "subtext": f"{_os:.0f}% oversold · {_ob:.0f}% overbought" if _os is not None else "no Swayam read",
+             "tooltip": ("Share of Swayam's views that read the price oversold, less the share that read it "
+                         "overbought, each counted by its weight. Positive = the price looks depressed."),
              # Breadth's sign has not been shown to predict here — see the Read.
              "color_class": "neutral"},
             {"label": "Price's Share of Closing", "value": f"{_ps:.0f}%" if _ps is not None else "—",
@@ -1142,8 +1154,8 @@ def main():
         ], max_cols=5)
         render_section_header(
             "The Read",
-            "Where the target sits against the cross-section, what followed the same reading "
-            "before, whether the record licenses calling it, and the six readings behind it.",
+            "Where the target sits against the other markets, what followed the same reading "
+            "before, whether the record allows a call, and the six readings behind it.",
             icon="target", accent="accent",
         )
         render_hero_card(verdict)

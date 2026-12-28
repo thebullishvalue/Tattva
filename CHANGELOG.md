@@ -9,6 +9,12 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.21.2] — 2026-12-28
+### Fixed
+- **The log keeps to those who use the app.** Streamlit runs the app by itself every few minutes to see that it works, and
+  each time read as a new visitor. The check is now said once, under the session `self`, and again only when its answer
+  changes.
+
 ## [3.21.1] — 2026-12-28
 ### Fixed
 - **A typed fund is no longer valued against the thing it tracks.** 3.21.0 left out a fund's own column, but GLD was still valued against gold

@@ -9,9 +9,15 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
-## [3.21.2] — 2026-12-28
+## [3.21.3] — 2026-12-28
 ### Changed
 - **Universe has a globe for its icon**, in the rail and on its page. Its four squares looked like Overview's, right above it.
+
+## [3.21.2] — 2026-12-28
+### Fixed
+- **The log keeps to those who use the app.** Streamlit runs the app by itself every few minutes to see that it works, and
+  each time read as a new visitor. The check is now said once, under the session `self`, and again only when its answer
+  changes.
 
 ## [3.21.1] — 2026-12-28
 ### Fixed

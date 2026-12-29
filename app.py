@@ -1065,7 +1065,7 @@ def main():
         render_top_bar(
             target=active_target, price=_cb_price, change_pct=_cb_chg,
             status_label=_cb_status_label, status_tone=_cb_status_tone,
-            meta_items=_meta,
+            meta_items=_meta, band={"Read": ("", str(verdict["signal"]))},
         )
         render_notice_rail(_notices)
 

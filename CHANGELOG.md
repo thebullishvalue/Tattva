@@ -9,6 +9,13 @@ Sections used: **Added · Changed · Deprecated · Removed · Fixed · Security 
 
 ---
 
+## [3.22.2] — 2026-12-29
+### Fixed
+- **The name at the top of the sidebar has one shape in every app of the family:** the name, then one line under it. That
+  line was in wide capitals, broke in two on most sidebars, and came within 5px of the « button. It now gives the
+  name in its own script and what the app is; on a tablet's narrow sidebar, the script alone.
+- **The « is in the middle of its button.**
+
 ## [3.22.1] — 2026-12-28
 ### Fixed
 - **The note behind the small ? on a card is whole.** On a phone the left card's note ran up to 79px off the page, and

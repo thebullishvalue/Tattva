@@ -358,7 +358,7 @@ _THEME_CHOICE = "theme_choice"
 
 #: The two appearances. The first is the default: `theme_choice()` falls back
 #: to APPEARANCES[0] for any unset or unrecognised value.
-APPEARANCES = ("Paper", "Slate")
+APPEARANCES = ("Slate", "Paper")
 
 
 def theme_choice() -> str:
@@ -604,8 +604,8 @@ def main():
     # The appearance a link asks for, taken before the page is coloured: read later, a
     # link that ran nothing (the start page, Universe) drew in the default instead.
     if "theme" in st.query_params and _THEME_CHOICE not in st.session_state:
-        st.session_state[_THEME_CHOICE] = ("Slate" if str(st.query_params["theme"]).lower() == "slate"
-                                           else "Paper")
+        st.session_state[_THEME_CHOICE] = ("Paper" if str(st.query_params["theme"]).lower() == "paper"
+                                           else "Slate")
     # Resolve the theme before anything is styled, from the durable choice, so
     # CSS, charts and tables agree on one value for the whole run.
     st.session_state["theme"] = "light" if theme_choice() == "Paper" else "dark"

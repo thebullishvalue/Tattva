@@ -99,7 +99,7 @@ def test_the_board_links_every_target_and_escapes_it():
     from ui.desk import board_html, target_link
     out = board_html(desk.board(pd.DataFrame([_read("S&P 500", "2026-12-24", 1.0)])))
     assert 'href="./?target=S%26P%20500"' in out and "S&amp;P 500</a>" in out and "first Read" in out
-    assert target_link("Gold", "Slate").endswith("&theme=slate")
+    assert target_link("Gold", "Paper").endswith("&theme=paper") and "theme" not in target_link("Gold", "Slate")
 
 
 def test_an_empty_ledger_has_no_board():

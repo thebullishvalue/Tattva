@@ -34,19 +34,19 @@ _S = _own_case("σ")
 BAR_FULL = 3.0
 
 
-def target_link(target: str, theme: str = "Paper") -> str:
+def target_link(target: str, theme: str = "Slate") -> str:
     """The address that opens ``target`` on Overview, keeping the appearance."""
-    return f"./?target={quote(target, safe='')}" + ("&theme=slate" if theme == "Slate" else "")
+    return f"./?target={quote(target, safe='')}" + ("&theme=paper" if theme == "Paper" else "")
 
 
-def home_link(theme: str = "Paper") -> str:
+def home_link(theme: str = "Slate") -> str:
     """The start page's address, keeping the appearance."""
-    return "./" + ("?theme=slate" if theme == "Slate" else "")
+    return "./" + ("?theme=paper" if theme == "Paper" else "")
 
 
-def universe_link(theme: str = "Paper") -> str:
+def universe_link(theme: str = "Slate") -> str:
     """The board's address, keeping the appearance. It opens without a run."""
-    return "./universe" + ("?theme=slate" if theme == "Slate" else "")
+    return "./universe" + ("?theme=paper" if theme == "Paper" else "")
 
 
 def _num(v, spec: str) -> str:
@@ -88,7 +88,7 @@ def _bar(fvo) -> str:
     return f'<span class="gap-bar" aria-hidden="true"><i style="{side}"></i></span>'
 
 
-def board_html(b: pd.DataFrame, theme: str = "Paper") -> str:
+def board_html(b: pd.DataFrame, theme: str = "Slate") -> str:
     """The board as one table of links. Pure."""
     head = ("<tr><th>Target</th><th class='opt'>Class</th><th>Read</th><th>Since prior</th>"
             f"<th class='opt'>Cheap · rich</th><th class='num'>Gap {_S}</th><th class='num opt'>Change {_S}</th>"
@@ -114,7 +114,7 @@ def _names(ts: list[str], cap: int = 5) -> str:
     return ", ".join(ts[:cap]) + (f" +{len(ts) - cap} more" if len(ts) > cap else "")
 
 
-def render_desk(theme: str = "Paper", key: str = "desk") -> bool:
+def render_desk(theme: str = "Slate", key: str = "desk") -> bool:
     """Draw the board from the ledger; False when there is none to draw."""
     try:
         if data_store.store() is None:

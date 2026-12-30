@@ -13,7 +13,7 @@ from ui.components import render_empty_state
 from ui.desk import render_desk
 
 
-def render_universe_tab(theme: str = "Paper") -> None:
+def render_universe_tab(theme: str = "Slate") -> None:
     if render_desk(theme=theme, key="universe-desk"):
         return
     if data_store.store() is None:
